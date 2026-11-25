@@ -1498,6 +1498,7 @@ export const createSessionsFeatureStore = (
             },
           })
           if (panel.position === 'before') notify('已从所选用户消息创建独立分支。')
+          else if (panel.entryId) notify('已从所选助手回复创建独立分支。')
           else notify('已克隆为独立会话。')
           return result
         }

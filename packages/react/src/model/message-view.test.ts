@@ -588,6 +588,63 @@ describe('message-view（独立展示投影）', () => {
     expect(idle[1]?.status).toEqual({ type: 'complete', reason: 'stop' })
   })
 
+  it('最终响应只取最后一条完整 stop 响应正文，不拼较早响应', () => {
+    const call = { type: 'toolCall' as const, id: 'tc1', name: 'read', arguments: {} }
+    const views = projectHarnessMessages(
+      input(
+        [
+          user('问题'),
+          assistant([{ type: 'text', text: '较早正文' }, call], { stopReason: 'toolUse' }),
+          toolResult('tc1', [{ type: 'text', text: '工具结果' }]),
+          assistant([{ type: 'text', text: '最终回答' }]),
+        ],
+        { messageEntryIds: ['u1', 'a1', 't1', 'a2'] },
+      ),
+    )
+    expect(views).toHaveLength(2)
+    expect(views[1]?.finalText).toBe('最终回答')
+    expect(views[1]?.stats).toMatchObject({ inputTokens: 20, outputTokens: 40 })
+
+    // 最后一条模型响应仍是 toolUse 时没有最终正文，不能回退取前次 stop。
+    const toolUseLast = projectHarnessMessages(
+      input([
+        user('问题'),
+        assistant([{ type: 'text', text: '前次完整响应' }]),
+        assistant([call], { stopReason: 'toolUse' }),
+      ]),
+    )
+    expect(toolUseLast[1]?.finalText).toBeUndefined()
+  })
+
+  it('最终响应没有正文时不可复制', () => {
+    const views = projectHarnessMessages(
+      input([user('问题'), assistant([{ type: 'thinking', thinking: '只有思考' }])]),
+    )
+    expect(views[1]?.finalText).toBeUndefined()
+  })
+
+  it('历史数组按最后助手条目提供耗时与思考强度，模型取实际返回值', () => {
+    const views = projectHarnessMessages(
+      input(
+        [
+          user('问题'),
+          assistant([{ type: 'text', text: '回答' }], { responseModel: 'actual-model' }),
+        ],
+        {
+          messageEntryIds: ['u1', 'a1'],
+          messageHistory: [null, { durationMs: 1234, thinkingLevel: 'high' }],
+        },
+      ),
+    )
+    expect(views[1]?.stats).toEqual({
+      durationMs: 1234,
+      inputTokens: 10,
+      outputTokens: 20,
+      model: 'actual-model',
+      thinkingLevel: 'high',
+    })
+  })
+
   it('新压缩取消时已有摘要保持锚点，助手组不会跨过操作位置', () => {
     const messages: HarnessAgentMessage[] = [
       { role: 'compactionSummary', summary: '摘要', tokensBefore: 100, timestamp: 1 },
@@ -672,6 +729,23 @@ describe('HarnessMessageViewProjector（增量与引用共享）', () => {
     const next = projector.project(input(messages, { messageEntryIds: ['saved'] }))
     expect(next[0]?.sourceEntryId).toBe('saved')
     expect(next[0]?.parts[0]?.sourceEntryId).toBe('saved')
+  })
+
+  it('仅历史统计变化也更新助手引用与统计', () => {
+    const projector = new HarnessMessageViewProjector()
+    const messages = [user('hello'), assistant([{ type: 'text', text: 'reply' }])]
+    const messageEntryIds = ['u1', 'a1']
+    const first = projector.project(input(messages, { messageEntryIds }))
+    const next = projector.project(
+      input(messages, {
+        messageEntryIds,
+        messageHistory: [null, { durationMs: 900, thinkingLevel: 'low' }],
+      }),
+    )
+    expect(next[0]).toBe(first[0])
+    expect(next[1]).not.toBe(first[1])
+    expect(next[1]?.stats).toMatchObject({ durationMs: 900, thinkingLevel: 'low' })
+    expect(projector.getChangedViewIndex()).toBe(1)
   })
 
   it('无变化时返回同一数组且不报告变更', () => {

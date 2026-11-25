@@ -8,13 +8,21 @@
 import {
   compactionStatusViewIndex,
   useServiceStore,
-  useThreadMetadata,
   useThreadSession,
   useWindowStore,
 } from '@huan/react'
 import { Trans } from '@lingui/react/macro'
 import { ArrowDownIcon, MessagesSquareIcon } from 'lucide-react'
-import { memo, type ReactNode, type UIEvent, useCallback, useEffect, useMemo } from 'react'
+import {
+  memo,
+  type ReactNode,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react'
 import { PiHostUiRequests } from '@/components/pi-thread-host-ui'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
@@ -24,6 +32,7 @@ import { cn } from '@/lib/utils'
 import { ChatMessage } from './chat-message'
 import { CompactionStatusRow, type CompactionSummaryView } from './compaction-status'
 import { ChatComposer } from './composer'
+import { markdownOfAssistantTurn } from './message-format'
 import { useMessageViews } from './use-message-views'
 import { useStickToBottom } from './use-stick-to-bottom'
 
@@ -86,10 +95,17 @@ function ChatEmpty({
 export function ChatView() {
   const selection = useWindowStore((state) => state.selection)
   const threadId = selection?.kind === 'thread' ? selection.threadId : undefined
-  const metadata = useThreadMetadata(threadId)
   const session = useThreadSession(threadId)
   const loadThread = useServiceStore((state) => state.loadThread)
   const views = useMessageViews(threadId)
+  const committedViews = useRef(views)
+  useLayoutEffect(() => {
+    committedViews.current = views
+  }, [views])
+  const copyTurn = useCallback(
+    (view: (typeof views)[number]) => markdownOfAssistantTurn(committedViews.current, view),
+    [],
+  )
   // 无 live lease（例如工作区元数据损坏的冷读）时也显式读取一次快照；
   // 有 lease 时 applyThreadEvent/快照会自愈，loadThread 本身按会话去重。
   useEffect(() => {
@@ -98,7 +114,6 @@ export function ChatView() {
     }
     void loadThread(threadId).catch(() => undefined)
   }, [loadThread, session, threadId])
-  const title = metadata?.title ?? metadata?.name
   const compaction = session?.compaction
   const compactionPhase =
     compaction && (compaction.active || compaction.status) ? compaction : undefined
@@ -231,7 +246,7 @@ export function ChatView() {
     views.forEach((view, index) => {
       if (persistedStatus && index === persistedViewIndex) items.push(persistedStatus)
       if (index === compactionViewIndex) items.push(compactionStatus)
-      items.push(<ChatMessage key={view.id} view={view} threadId={threadId} title={title} />)
+      items.push(<ChatMessage key={view.id} view={view} threadId={threadId} copyTurn={copyTurn} />)
     })
     if (persistedStatus && persistedViewIndex >= views.length) items.push(persistedStatus)
     if (compactionViewIndex >= views.length) items.push(compactionStatus)

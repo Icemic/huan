@@ -43,6 +43,7 @@ export const useMessageViews = (threadId: string | undefined): readonly HarnessM
     return cache.current.projector.project({
       messages: session.messages,
       messageEntryIds: session.messageEntryIds,
+      messageHistory: session.messageHistory,
       toolExecutions: session.toolExecutions,
       runStatus,
       ...(compaction && (compaction.active || compaction.status) ? { compaction } : {}),

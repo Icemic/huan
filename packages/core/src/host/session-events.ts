@@ -16,6 +16,7 @@ import type {
   HarnessHostUiNotification,
   HarnessHostUiRequest,
   HarnessHostUiWidgetPlacement,
+  HarnessMessageHistory,
   HarnessThreadHostUi,
   HarnessThreadMetadata,
   HarnessThreadSnapshot,
@@ -26,12 +27,14 @@ import { mapSessionEvent } from '../event-mapping.js'
 import type { HostInteractions } from '../host-interactions.js'
 import type { HostUiBridge } from '../host-ui.js'
 import { createHostUiBridge } from '../host-ui.js'
+import { projectMessageHistory } from '../message-history.js'
 import { mapQueuedMessages, normalizeTitle, projectSessionRecord } from '../metadata.js'
 import { getModelReadiness } from '../model-catalog.js'
 import {
   latestRunMetricsFromBranch,
   persistRunMetrics,
   type RunMetricsFinalStatus,
+  runMetricsFromBranch,
 } from '../run-metrics.js'
 import { sessionTreeRevision } from '../session-tree.js'
 import type { WorkspaceStore } from '../workspace-store.js'
@@ -262,6 +265,22 @@ export const coldCompactionPhaseOf = (
     ),
     ...(entry.tokensBefore !== undefined ? { tokensBefore: entry.tokensBefore } : {}),
   }
+}
+
+/** 冷热快照共用：按消息来源对齐可用耗时与思考强度，缺项不生成字段。 */
+export const messageHistoryOf = (
+  sessionManager: ThreadRecord['sessionManager'],
+  messages: readonly unknown[],
+  messageEntryIds: readonly (string | null)[],
+): (HarnessMessageHistory | null)[] | undefined => {
+  const history = projectMessageHistory({
+    branch: sessionManager.getBranch(),
+    messages: messages as readonly { role?: string }[],
+    messageEntryIds,
+    runMetrics: runMetricsFromBranch(sessionManager),
+  })
+  // 协议数组与 messages 对齐；没有可展示项时省略，避免每个快照携带空数组。
+  return history.some((entry) => entry !== null) ? history : undefined
 }
 
 const compactionOperationIdOf = (record: ThreadRecord): string => `compaction:${record.seq + 1}`
@@ -617,10 +636,12 @@ export class SessionEvents {
     ]
     const messages = isolateMessages(record.session.messages)
     const entryIds = messageEntryIds(record.sessionManager, record.session.messages)
+    const history = messageHistoryOf(record.sessionManager, record.session.messages, entryIds)
     return jsonSafeSnapshot({
       metadata: this.metadataOf(record),
       messages,
       messageEntryIds: entryIds,
+      ...(history ? { messageHistory: history } : {}),
       ...(toolExecutions.length ? { toolExecutions } : {}),
       ...(record.bash ? { bash: bashViewOf(record.bash) } : {}),
       compaction: compactionPhaseOf(record, entryIds),

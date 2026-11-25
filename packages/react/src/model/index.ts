@@ -14,6 +14,7 @@ export {
   splitHostUiRequests,
 } from './host-ui.js'
 export type {
+  HarnessAssistantMessageStats,
   HarnessDataViewPart,
   HarnessImageViewPart,
   HarnessMessageProjectionInput,

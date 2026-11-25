@@ -1,9 +1,9 @@
 /**
  * 单条消息：用户右侧 muted 气泡，助手开放正文，动作在消息底部。
  *
- * 消息内容来自纯投影；动作只调用会话树/fork 与剪贴板/下载，不复制消息
- * 到本地 store。用户 Shell 数据消息在分派处交给右对齐的专用组合，不套用
- * 助手消息动作。来源 entryId 缺失时隐藏树定位与分叉，不猜测节点。
+ * 消息内容来自纯投影；动作只调用会话树/fork 与剪贴板，不复制消息到本地
+ * store。用户 Shell 数据消息在分派处交给右对齐的专用组合，不套用助手消息
+ * 动作。来源 entryId 缺失时隐藏树定位与分叉，不猜测节点。
  */
 
 import type { HarnessMessageView, HarnessMessageViewPart } from '@huan/react'
@@ -11,29 +11,59 @@ import { Trans } from '@lingui/react/macro'
 import {
   CheckIcon,
   CopyIcon,
-  DownloadIcon,
+  FileTextIcon,
   GitForkIcon,
   Loader2Icon,
   LocateFixedIcon,
 } from 'lucide-react'
-import { memo } from 'react'
+import { memo, type ReactNode } from 'react'
 import { TooltipIconButton } from '@/components/tooltip-icon-button'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Message, MessageContent, MessageFooter } from '@/components/ui/message'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { cn } from '@/lib/utils'
 import { useSessionsStore } from '@/state/app-context'
 import { AssistantMessageParts } from './message-body'
-import {
-  downloadTextFile,
-  markdownFileName,
-  markdownOfMessage,
-  textOfMessage,
-} from './message-format'
+import { markdownOfAssistantReply, textOfUserMessage } from './message-format'
 import { MessageImage } from './message-image'
+import { messageStatsText } from './message-stats'
 import { UserShellMessage, userShellDataPartOf } from './user-shell-message'
 
 const userImages = (parts: readonly HarnessMessageViewPart[]) =>
   parts.flatMap((part) => (part.type === 'image' ? [part] : []))
+
+/** 按钮点击时才序列化；渲染期不生成整轮文本。 */
+function MessageCopyButton({
+  label,
+  copiedLabel,
+  icon,
+  disabled,
+  value,
+}: {
+  label: string
+  copiedLabel: string
+  icon: ReactNode
+  disabled: boolean
+  value: () => string
+}) {
+  const { isCopied, copyToClipboard } = useCopyToClipboard()
+  return (
+    <TooltipIconButton
+      tooltip={isCopied ? '已复制' : label}
+      side="bottom"
+      size="icon-xs"
+      aria-label={isCopied ? copiedLabel : label}
+      disabled={disabled}
+      onClick={() => {
+        if (disabled) return
+        const text = value()
+        if (text) copyToClipboard(text)
+      }}
+    >
+      {isCopied ? <CheckIcon aria-hidden /> : icon}
+    </TooltipIconButton>
+  )
+}
 
 const MessageStatus = ({ view }: { view: HarnessMessageView }) => {
   if (view.status.type !== 'incomplete') return null
@@ -62,70 +92,111 @@ const MessageStatus = ({ view }: { view: HarnessMessageView }) => {
 function MessageActions({
   view,
   threadId,
-  title,
+  copyTurn,
 }: {
   view: HarnessMessageView
   threadId: string | undefined
-  title: string | undefined
+  copyTurn?: (view: HarnessMessageView) => string
 }) {
   const openTree = useSessionsStore((state) => state.openTree)
   const selectTreeEntry = useSessionsStore((state) => state.selectTreeEntry)
   const openFork = useSessionsStore((state) => state.openFork)
-  const { isCopied, copyToClipboard } = useCopyToClipboard()
   const sourceEntryId = view.sourceEntryId
-  const copyText = textOfMessage(view)
   const canLocate = Boolean(threadId && sourceEntryId)
-  const canFork = Boolean(threadId && sourceEntryId && view.role === 'user')
+  const canForkUser = Boolean(threadId && sourceEntryId && view.role === 'user')
+  // 助手只在已结算、且没有任何工具仍在运行时提供 at 分叉；不猜测保存节点。
+  const canForkAssistant = Boolean(
+    threadId &&
+      sourceEntryId &&
+      view.role === 'assistant' &&
+      view.metadata?.stopReason !== undefined &&
+      view.status.type === 'complete' &&
+      view.status.reason === 'stop' &&
+      !view.parts.some((part) => part.type === 'tool' && part.status === 'running'),
+  )
+  const userHasText = view.parts.some((part) => part.type === 'text' && part.text.length > 0)
+  const assistantHasCopyable = view.parts.some(
+    (part) => part.type !== 'text' || part.text.trim().length > 0,
+  )
+  const statsText = view.role === 'assistant' ? messageStatsText(view.stats) : undefined
+  const assistant = view.role === 'assistant'
 
   return (
-    <MessageFooter className="gap-0.5 px-0 opacity-70 transition-opacity group-focus-within/message:opacity-100 group-hover/message:opacity-100">
-      <TooltipIconButton
-        tooltip={isCopied ? '已复制' : '复制文本'}
-        side="bottom"
-        size="icon-xs"
-        aria-label={isCopied ? '已复制消息' : '复制消息'}
-        disabled={!copyText}
-        onClick={() => copyToClipboard(copyText)}
-      >
-        {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-      </TooltipIconButton>
-      <TooltipIconButton
-        tooltip="下载 Markdown"
-        side="bottom"
-        size="icon-xs"
-        aria-label="下载此消息的 Markdown"
-        onClick={() => downloadTextFile(markdownFileName(view, title), markdownOfMessage(view))}
-      >
-        <DownloadIcon aria-hidden />
-      </TooltipIconButton>
-      {canLocate ? (
-        <TooltipIconButton
-          tooltip="在会话树中定位"
-          side="bottom"
-          size="icon-xs"
-          aria-label="在会话树中定位此消息"
-          onClick={() => {
-            if (!threadId || !sourceEntryId) return
-            openTree(threadId)
-            selectTreeEntry(sourceEntryId)
-          }}
+    <MessageFooter
+      className={cn(
+        'group/actions min-h-6 gap-0.5 px-0 opacity-70 transition-opacity group-focus-within/message:opacity-100 group-hover/message:opacity-100',
+        assistant && 'w-full justify-between',
+      )}
+    >
+      <div className="flex min-w-0 shrink-0 items-center gap-0.5">
+        {view.role === 'user' ? (
+          <MessageCopyButton
+            label="复制消息"
+            copiedLabel="已复制消息"
+            icon={<CopyIcon aria-hidden />}
+            disabled={!userHasText}
+            value={() => textOfUserMessage(view)}
+          />
+        ) : (
+          <>
+            <MessageCopyButton
+              label="复制本轮回复"
+              copiedLabel="已复制本轮回复"
+              icon={<CopyIcon aria-hidden />}
+              disabled={!assistantHasCopyable}
+              value={() => copyTurn?.(view) ?? markdownOfAssistantReply(view)}
+            />
+            <MessageCopyButton
+              label="复制最终响应"
+              copiedLabel="已复制最终响应"
+              icon={<FileTextIcon aria-hidden />}
+              disabled={!view.finalText}
+              value={() => view.finalText ?? ''}
+            />
+          </>
+        )}
+        {canLocate ? (
+          <TooltipIconButton
+            tooltip="在会话树中定位"
+            side="bottom"
+            size="icon-xs"
+            aria-label="在会话树中定位此消息"
+            onClick={() => {
+              if (!threadId || !sourceEntryId) return
+              openTree(threadId)
+              selectTreeEntry(sourceEntryId)
+            }}
+          >
+            <LocateFixedIcon aria-hidden />
+          </TooltipIconButton>
+        ) : null}
+        {canForkUser || canForkAssistant ? (
+          <TooltipIconButton
+            tooltip={canForkUser ? '从这条用户消息分叉' : '从这条助手回复分叉'}
+            side="bottom"
+            size="icon-xs"
+            aria-label={canForkUser ? '从这条用户消息分叉' : '从这条助手回复分叉'}
+            onClick={() => {
+              if (!threadId || !sourceEntryId) return
+              openFork(
+                canForkUser
+                  ? { threadId, position: 'before', entryId: sourceEntryId }
+                  : { threadId, position: 'at', entryId: sourceEntryId },
+              )
+            }}
+          >
+            <GitForkIcon aria-hidden />
+          </TooltipIconButton>
+        ) : null}
+      </div>
+      {statsText ? (
+        <span
+          data-slot="huan-message-stats"
+          title={statsText}
+          className="invisible min-w-0 truncate text-right tabular-nums opacity-0 transition-opacity group-focus-within/actions:visible group-focus-within/actions:opacity-100 group-hover/actions:visible group-hover/actions:opacity-100"
         >
-          <LocateFixedIcon aria-hidden />
-        </TooltipIconButton>
-      ) : null}
-      {canFork ? (
-        <TooltipIconButton
-          tooltip="从这条用户消息分叉"
-          side="bottom"
-          size="icon-xs"
-          aria-label="从这条用户消息分叉"
-          onClick={() => {
-            if (!threadId || !sourceEntryId) return
-            openFork({ threadId, position: 'before', entryId: sourceEntryId })
-          }}
-        >
-          <GitForkIcon aria-hidden />
-        </TooltipIconButton>
+          {statsText}
+        </span>
       ) : null}
     </MessageFooter>
   )
@@ -134,16 +205,14 @@ function MessageActions({
 function UserMessage({
   view,
   threadId,
-  title,
   readOnly,
 }: {
   view: HarnessMessageView
   threadId: string | undefined
-  title: string | undefined
   readOnly: boolean
 }) {
   const images = userImages(view.parts)
-  const text = textOfMessage(view)
+  const text = textOfUserMessage(view)
   return (
     <Message align="end" data-slot="huan-message" data-role="user">
       <MessageContent className="items-end gap-2">
@@ -165,7 +234,7 @@ function UserMessage({
             <BubbleContent className="whitespace-pre-wrap">{text}</BubbleContent>
           </Bubble>
         ) : null}
-        {readOnly ? null : <MessageActions view={view} threadId={threadId} title={title} />}
+        {readOnly ? null : <MessageActions view={view} threadId={threadId} />}
       </MessageContent>
     </Message>
   )
@@ -174,13 +243,13 @@ function UserMessage({
 function AssistantMessage({
   view,
   threadId,
-  title,
   readOnly,
+  copyTurn,
 }: {
   view: HarnessMessageView
   threadId: string | undefined
-  title: string | undefined
   readOnly: boolean
+  copyTurn?: (view: HarnessMessageView) => string
 }) {
   const emptyRunning = view.status.type === 'running' && view.parts.length === 0
   return (
@@ -195,7 +264,7 @@ function AssistantMessage({
           <AssistantMessageParts view={view} threadId={threadId} />
         )}
         <MessageStatus view={view} />
-        {readOnly ? null : <MessageActions view={view} threadId={threadId} title={title} />}
+        {readOnly ? null : <MessageActions view={view} threadId={threadId} copyTurn={copyTurn} />}
       </MessageContent>
     </Message>
   )
@@ -205,13 +274,13 @@ function AssistantMessage({
 export const ChatMessage = memo(function ChatMessage({
   view,
   threadId,
-  title,
   readOnly = false,
+  copyTurn,
 }: {
   view: HarnessMessageView
   threadId: string | undefined
-  title: string | undefined
-  /** 只读子会话：保留正文/Thinking/工具，但不提供复制、下载、树定位或分叉动作。 */
+  copyTurn?: (view: HarnessMessageView) => string
+  /** 只读子会话：保留正文/Thinking/工具，但不提供复制、树定位或分叉动作。 */
   readOnly?: boolean
 }) {
   const shared = {
@@ -225,9 +294,9 @@ export const ChatMessage = memo(function ChatMessage({
       {shell ? (
         <UserShellMessage view={view} part={shell} threadId={threadId} />
       ) : view.role === 'user' ? (
-        <UserMessage view={view} threadId={threadId} title={title} readOnly={readOnly} />
+        <UserMessage view={view} threadId={threadId} readOnly={readOnly} />
       ) : (
-        <AssistantMessage view={view} threadId={threadId} title={title} readOnly={readOnly} />
+        <AssistantMessage view={view} threadId={threadId} readOnly={readOnly} copyTurn={copyTurn} />
       )}
     </div>
   )

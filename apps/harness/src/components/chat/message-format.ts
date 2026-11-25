@@ -1,8 +1,9 @@
 /**
- * 消息复制/下载的纯文本与 Markdown 序列化。
+ * 消息复制的纯文本与 Markdown 序列化。
  *
- * 复制只取可读正文；下载保留思考、工具输出与数据回退，便于用户留存完整
- * 记录。不读取 store，也不改变权威消息。
+ * 用户复制只取可读正文；助手复制保留当前轮正文、思考、工具与数据回退。
+ * 序列化只在点击时调用，不读取 store，也不改变权威消息；redacted 思考
+ * 只使用展示占位，不读取原始签名。
  */
 
 import type { HarnessMessageView, HarnessMessageViewPart } from '@huan/react'
@@ -11,7 +12,8 @@ const imageMarkdown = (part: Extract<HarnessMessageViewPart, { type: 'image' }>)
   `![图片](${part.data})`
 
 const fence = (value: string, language = 'text'): string => {
-  const longest = Math.max(3, ...Array.from(value.matchAll(/`+/g), (match) => match[0].length + 1))
+  let longest = 3
+  for (const match of value.matchAll(/`+/g)) longest = Math.max(longest, match[0].length + 1)
   const marker = '`'.repeat(longest)
   return `${marker}${language}\n${value}\n${marker}`
 }
@@ -37,7 +39,7 @@ const partMarkdown = (part: HarnessMessageViewPart): string => {
     case 'text':
       return part.text
     case 'thinking':
-      return `> **思考**\n> ${part.text.replace(/\n/g, '\n> ')}`
+      return `> **思考**\n> ${part.redacted ? '[reasoning redacted]' : part.text.replace(/\n/g, '\n> ')}`
     case 'image':
       return imageMarkdown(part)
     case 'tool':
@@ -47,8 +49,8 @@ const partMarkdown = (part: HarnessMessageViewPart): string => {
   }
 }
 
-/** 复制用正文：只取文本部分，图片与工具输出不拼进剪贴板。 */
-export const textOfMessage = (view: HarnessMessageView): string =>
+/** 用户复制用正文：只取文本部分，图片与工具输出不拼进剪贴板。 */
+export const textOfUserMessage = (view: HarnessMessageView): string =>
   view.parts
     .filter(
       (part): part is Extract<HarnessMessageViewPart, { type: 'text' }> => part.type === 'text',
@@ -56,8 +58,11 @@ export const textOfMessage = (view: HarnessMessageView): string =>
     .map((part) => part.text)
     .join('\n\n')
 
-/** 下载用 Markdown：保留思考、工具、图片和数据回退。 */
-export const markdownOfMessage = (view: HarnessMessageView): string => {
+/**
+ * 助手整轮复制用 Markdown：只包含当前展示消息的正文、思考、工具与数据。
+ * 用户消息在另一个展示消息中，不会随本轮回复一起复制。
+ */
+export const markdownOfAssistantReply = (view: HarnessMessageView): string => {
   const body = view.parts.map(partMarkdown).filter(Boolean).join('\n\n')
   if (view.status.type !== 'incomplete') return body
   const reason =
@@ -69,24 +74,18 @@ export const markdownOfMessage = (view: HarnessMessageView): string => {
   return `${body}\n\n> ${reason}`
 }
 
-/** 文件名按角色与消息 ID 生成；不含路径分隔符。 */
-export const markdownFileName = (view: HarnessMessageView, title?: string): string => {
-  const role = view.role === 'user' ? '用户' : '助手'
-  const safeTitle = (title ?? '会话').replace(/[/:*?"<>|]+/g, '-').slice(0, 40)
-  return `${safeTitle}-${role}-${view.id.replace(/[^\w.-]+/g, '-')}.md`
-}
-
-/** 触发浏览器下载；对象 URL 在点击后释放。 */
-export const downloadTextFile = (fileName: string, content: string): void => {
-  if (typeof document === 'undefined') return
-  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  anchor.rel = 'noopener'
-  document.body.appendChild(anchor)
-  anchor.click()
-  document.body.removeChild(anchor)
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+/** 从上一条用户消息之后取到当前行，按展示顺序拼接。 */
+export function markdownOfAssistantTurn(
+  views: readonly HarnessMessageView[],
+  current: HarnessMessageView,
+): string {
+  const end = views.indexOf(current)
+  if (end < 0) return markdownOfAssistantReply(current)
+  let start = end
+  while (start > 0 && views[start - 1]?.role !== 'user') start--
+  return views
+    .slice(start, end + 1)
+    .map(markdownOfAssistantReply)
+    .filter(Boolean)
+    .join('\n\n')
 }

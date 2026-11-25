@@ -33,6 +33,7 @@ import type {
   HarnessCompactionSummaryMessage,
   HarnessCustomMessage,
   HarnessImageContent,
+  HarnessMessageHistory,
   HarnessNestedToolCalls,
   HarnessStopReason,
   HarnessThinkingContent,
@@ -50,6 +51,18 @@ export type HarnessMessageViewStatus =
   | { type: 'running' }
   | { type: 'complete'; reason: 'stop' | 'toolUse' }
   | { type: 'incomplete'; reason: 'cancelled' | 'length' | 'error'; message?: string }
+
+/** 助手行的消息级统计；缺项由投影省略。 */
+export interface HarnessAssistantMessageStats {
+  /** 关联运行记录的墙钟耗时。 */
+  durationMs?: number
+  inputTokens?: number
+  outputTokens?: number
+  /** 实际返回的模型；优先 responseModel。 */
+  model?: string
+  /** 生成该回复时生效的思考强度。 */
+  thinkingLevel?: string
+}
 
 /** 所有展示部分的公共来源字段。 */
 interface HarnessMessageViewPartBase {
@@ -125,6 +138,10 @@ export interface HarnessMessageView {
     stopReason?: HarnessStopReason
     errorMessage?: string
   }
+  /** 当前轮最后一次完整 stop 的正文；仅该条原始模型响应有正文时存在。 */
+  finalText?: string
+  /** 助手行的消息级统计；用户消息不填。 */
+  stats?: HarnessAssistantMessageStats
   parts: readonly HarnessMessageViewPart[]
 }
 
@@ -133,6 +150,8 @@ export interface HarnessMessageProjectionInput {
   messages: readonly HarnessAgentMessage[]
   /** 与 messages 等长的来源 entryId；用于树定位，不从下标/时间戳猜测。 */
   messageEntryIds?: readonly (string | null)[]
+  /** 与 messages 等长的历史统计/思考强度；只由权威快照提供。 */
+  messageHistory?: readonly (HarnessMessageHistory | null)[]
   toolExecutions: Readonly<Record<string, HarnessToolExecutionState>>
   runStatus: HarnessRunStatus
   /** 当前/最近一次压缩操作；成功摘要会从 SDK 开头位置移出，由状态行承载。 */
@@ -276,6 +295,13 @@ type GroupAccumulator = {
   firstIndex: number
   parts: HarnessMessageViewPart[]
   lastAssistant: HarnessAssistantMessage
+  /** 最后一条原始模型消息在快照中的下标；用于对齐历史统计。 */
+  lastAssistantIndex: number
+  /** 组内所有模型响应的输入/输出用量。 */
+  inputTokens: number
+  outputTokens: number
+  /** 最后一条模型响应自身的正文；不拼进较早响应。 */
+  lastAssistantText?: string
   /** 组内最后一条权威消息的来源 entryId（用于树定位）。 */
   sourceEntryId?: string
 }
@@ -344,12 +370,18 @@ const projectAssistantContent = (
   input: HarnessMessageProjectionInput,
   toolResults: ReadonlyMap<string, ProjectedToolResult>,
   sourceEntryId: string | undefined,
+  index: number,
 ) => {
   group.lastAssistant = message
+  group.lastAssistantIndex = index
   group.sourceEntryId = sourceEntryId ?? group.sourceEntryId
+  group.inputTokens += Number.isFinite(message.usage.input) ? message.usage.input : 0
+  group.outputTokens += Number.isFinite(message.usage.output) ? message.usage.output : 0
+  const texts: string[] = []
 
   for (const part of message.content) {
     if (part.type === 'text') {
+      texts.push(part.text)
       group.parts.push({
         type: 'text',
         text: part.text,
@@ -369,6 +401,8 @@ const projectAssistantContent = (
     // 未知的助手内容部分被丢弃（开放联合的前向兼容：记录仍是权威，
     // 快照会自愈）。
   }
+  // 只保留最后一条模型响应的正文，避免把较早响应拼进“最终响应”。
+  group.lastAssistantText = texts.length > 0 ? texts.join('\n\n') : undefined
 }
 
 const assistantStatus = (
@@ -402,11 +436,25 @@ const buildAssistantView = (
   isLastMessageInTranscript: boolean,
 ): HarnessMessageView => {
   const last = group.lastAssistant
+  const history = input.messageHistory?.[group.lastAssistantIndex]
+  const model = last.responseModel?.trim() || last.model
+  const stats: HarnessAssistantMessageStats = {
+    ...(history?.durationMs !== undefined ? { durationMs: history.durationMs } : {}),
+    inputTokens: group.inputTokens,
+    outputTokens: group.outputTokens,
+    ...(model ? { model } : {}),
+    ...(history?.thinkingLevel ? { thinkingLevel: history.thinkingLevel } : {}),
+  }
+  const status = assistantStatus(group, input, isLastMessageInTranscript)
+  const finalText =
+    status.type === 'complete' && last.stopReason === 'stop' && group.lastAssistantText?.trim()
+      ? group.lastAssistantText
+      : undefined
   return {
     id: messageId(group.firstIndex),
     role: 'assistant',
     createdAt: createdAtOf(last),
-    status: assistantStatus(group, input, isLastMessageInTranscript),
+    status,
     ...(group.sourceEntryId ? { sourceEntryId: group.sourceEntryId } : {}),
     metadata: {
       provider: last.provider,
@@ -415,6 +463,8 @@ const buildAssistantView = (
       stopReason: last.stopReason,
       ...(last.errorMessage ? { errorMessage: last.errorMessage } : {}),
     },
+    ...(finalText !== undefined ? { finalText } : {}),
+    stats,
     parts: group.parts,
   }
 }
@@ -524,6 +574,9 @@ const projectFrom = (
             firstIndex: index,
             parts: [],
             lastAssistant: message as HarnessAssistantMessage,
+            lastAssistantIndex: index,
+            inputTokens: 0,
+            outputTokens: 0,
             sourceEntryId,
           }
         }
@@ -533,6 +586,7 @@ const projectFrom = (
           input,
           toolResults,
           sourceEntryId,
+          index,
         )
         for (const part of (message as HarnessAssistantMessage).content) {
           if (part.type === 'toolCall') contentToolIds.add(part.id)
@@ -785,6 +839,8 @@ const sameMessageView = (a: HarnessMessageView, b: HarnessMessageView): boolean 
   deepEqual(a.status, b.status) &&
   a.sourceEntryId === b.sourceEntryId &&
   deepEqual(a.metadata, b.metadata) &&
+  a.finalText === b.finalText &&
+  deepEqual(a.stats, b.stats) &&
   deepEqual(a.parts, b.parts)
 
 /**
@@ -814,6 +870,30 @@ const firstChangedMessageIndex = (
     if (previous[index] !== next[index]) return index
   }
   return previous.length === next.length ? undefined : sharedLength
+}
+
+const sameMessageHistory = (
+  left: HarnessMessageHistory | null | undefined,
+  right: HarnessMessageHistory | null | undefined,
+): boolean =>
+  left === right ||
+  (left == null && right == null) ||
+  (left != null &&
+    right != null &&
+    left.durationMs === right.durationMs &&
+    left.thinkingLevel === right.thinkingLevel)
+
+const firstChangedMessageHistoryIndex = (
+  previous: readonly (HarnessMessageHistory | null)[] | undefined,
+  next: readonly (HarnessMessageHistory | null)[] | undefined,
+): number | undefined => {
+  const previousHistory = previous ?? []
+  const nextHistory = next ?? []
+  const length = Math.max(previousHistory.length, nextHistory.length)
+  for (let index = 0; index < length; index++) {
+    if (!sameMessageHistory(previousHistory[index], nextHistory[index])) return index
+  }
+  return undefined
 }
 
 const collectToolResultIds = (
@@ -1040,6 +1120,15 @@ export class HarnessMessageViewProjector {
           dirtyIndex = dirtyIndex === undefined ? index : Math.min(dirtyIndex, index)
           break
         }
+      }
+    }
+    if (previousInput.messageHistory !== input.messageHistory) {
+      const historyIndex = firstChangedMessageHistoryIndex(
+        previousInput.messageHistory,
+        input.messageHistory,
+      )
+      if (historyIndex !== undefined) {
+        dirtyIndex = dirtyIndex === undefined ? historyIndex : Math.min(dirtyIndex, historyIndex)
       }
     }
     if (messageChangeIndex !== undefined) {

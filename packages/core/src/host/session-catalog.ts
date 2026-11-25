@@ -378,10 +378,12 @@ export class SessionCatalog {
         info.id,
         cold.context.messages as HarnessAgentMessage[],
       ) ?? []
+    const history = messageHistoryOf(cold.sessionManager, cold.context.messages, entryIds)
     return jsonSafeSnapshot({
       metadata: cold.metadata,
       messages: cold.context.messages as HarnessAgentMessage[],
       messageEntryIds: entryIds,
+      ...(history ? { messageHistory: history } : {}),
       ...(toolExecutions.length ? { toolExecutions } : {}),
       ...(compaction ? { compaction } : {}),
       readiness: getModelReadiness(
@@ -481,6 +483,10 @@ const requireSettingsManager = (): typeof SettingsManagerImpl => SettingsManager
 
 import { jsonSafeSnapshot } from './json-safe.js'
 /** 复用事件模块的消息来源映射与冷压缩投影，避免两套口径。 */
-import { coldCompactionPhaseOf, messageEntryIds as messageEntryIdsImpl } from './session-events.js'
+import {
+  coldCompactionPhaseOf,
+  messageEntryIds as messageEntryIdsImpl,
+  messageHistoryOf,
+} from './session-events.js'
 
 const messageEntryIdsOf = messageEntryIdsImpl

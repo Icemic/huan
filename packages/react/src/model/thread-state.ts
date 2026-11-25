@@ -29,6 +29,7 @@ import type {
   HarnessCompactionPhase,
   HarnessContextUsage,
   HarnessHostUiRequest,
+  HarnessMessageHistory,
   HarnessQueuedMessage,
   HarnessRuntimeReadiness,
   HarnessThreadHostUi,
@@ -65,6 +66,8 @@ export interface HarnessThreadSession {
   messages: readonly HarnessAgentMessage[]
   /** 与 `messages` 等长的来源 entryId；未落盘/未知为 null。 */
   messageEntryIds: readonly (string | null)[]
+  /** 与 `messages` 等长的历史统计/思考强度；未关联的消息为 null。 */
+  messageHistory: readonly (HarnessMessageHistory | null)[]
   /** 当前流式的助手消息在 `messages` 中的下标；未流式时为 undefined。 */
   streamingMessageIndex: number | undefined
   /** 实时流式工具输出，按 `toolCallId` 索引。 */
@@ -94,6 +97,7 @@ export interface HarnessThreadReduction {
 export const createHarnessThreadSession = (): HarnessThreadSession => ({
   messages: [],
   messageEntryIds: [],
+  messageHistory: [],
   streamingMessageIndex: undefined,
   toolExecutions: {},
   compaction: undefined,
@@ -173,8 +177,9 @@ const applySnapshot = (
   session: {
     ...state.session,
     messages: snapshot.messages,
-    // 来源 entryId 随权威快照整体替换，不从下标/时间戳推导。
+    // 来源 entryId 与历史统计随权威快照整体替换，不从下标/时间戳推导。
     messageEntryIds: snapshot.messageEntryIds ?? snapshot.messages.map(() => null),
+    messageHistory: snapshot.messageHistory ?? snapshot.messages.map(() => null),
     // 快照权威：丢弃瞬态流式指针/缓冲，使任何分歧自愈。
     streamingMessageIndex: undefined,
     // 完整快照携带当前活动工具；缺省表示没有活动工具，不用旧值填充。
@@ -309,6 +314,7 @@ export const reduceHarnessThreadState = (
     case 'message_start': {
       const messages = [...state.session.messages, event.message]
       const messageEntryIds = [...state.session.messageEntryIds, null]
+      const messageHistory = [...state.session.messageHistory, null]
       return withSession(
         state,
         stampSession(
@@ -316,6 +322,7 @@ export const reduceHarnessThreadState = (
             ...state.session,
             messages,
             messageEntryIds,
+            messageHistory,
             streamingMessageIndex: isAssistantMessage(event.message)
               ? messages.length - 1
               : state.session.streamingMessageIndex,
@@ -355,6 +362,7 @@ export const reduceHarnessThreadState = (
             ...state.session,
             messages,
             messageEntryIds: [...state.session.messageEntryIds, null],
+            messageHistory: [...state.session.messageHistory, null],
             streamingMessageIndex: messages.length - 1,
           },
           event.seq,
@@ -395,6 +403,10 @@ export const reduceHarnessThreadState = (
               replaceIndex !== undefined
                 ? state.session.messageEntryIds
                 : [...state.session.messageEntryIds, null],
+            messageHistory:
+              replaceIndex !== undefined
+                ? state.session.messageHistory
+                : [...state.session.messageHistory, null],
             streamingMessageIndex: undefined,
           },
           event.seq,

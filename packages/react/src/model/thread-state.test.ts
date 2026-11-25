@@ -75,6 +75,24 @@ describe('thread-state（元数据与运行数据分离的纯归约）', () => {
     expect(state.session.loadState).toBe('loaded')
   })
 
+  it('快照历史与消息等长，流式追加保持对齐', () => {
+    const snapshot: HarnessThreadSnapshot = {
+      metadata: { id: 't1', status: 'idle' },
+      messages: [user('hello'), assistant([{ type: 'text', text: 'hi' }])],
+      messageEntryIds: ['u1', 'a1'],
+      messageHistory: [null, { durationMs: 900, thinkingLevel: 'high' }],
+    }
+    const loaded = apply(createHarnessThreadReduction('t1'), ev({ type: 'snapshot', snapshot }))
+    expect(loaded.session.messageHistory).toEqual([
+      null,
+      { durationMs: 900, thinkingLevel: 'high' },
+    ])
+
+    const appended = apply(loaded, ev({ type: 'message_start', message: user('next') }))
+    expect(appended.session.messageHistory).toHaveLength(3)
+    expect(appended.session.messageHistory[2]).toBeNull()
+  })
+
   it('运行统计事件更新元数据，并以快照替换旧值', () => {
     const started = apply(
       createHarnessThreadReduction('t1'),

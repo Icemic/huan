@@ -57,6 +57,20 @@ export type HarnessRuntimeReadiness =
 /** 线程状态。 */
 export type HarnessThreadStatus = 'idle' | 'running' | 'failed'
 
+/**
+ * 单条消息可展示的历史来源信息。
+ *
+ * 与快照 `messages` 等长对齐；只有可关联的助手消息才带值。耗时来自独立
+ * 运行统计 sidecar，思考强度来自当前分支的 `thinking_level_change` 历史，
+ * 缺失即不展示，不用当前设置或最近一轮数据回填。
+ */
+export type HarnessMessageHistory = {
+  /** 该回复所属运行的墙钟耗时。 */
+  durationMs?: number
+  /** 生成该回复时活动分支的思考强度。 */
+  thinkingLevel?: string
+}
+
 /** 资源重载触发来源（只用于展示与审计，不参与授权）。 */
 export type HarnessReloadTrigger = 'command' | 'settings' | 'extension' | 'api'
 
@@ -485,6 +499,8 @@ export type HarnessThreadSnapshot = {
    * 消息投影据此保留 sourceEntryId，供树定位与后续 fork 复用。
    */
   messageEntryIds?: (string | null)[]
+  /** 与 `messages` 等长的历史展示信息；仅可关联的助手消息有值。 */
+  messageHistory?: (HarnessMessageHistory | null)[]
   /** 活动工具及缺少最终结果的中断调用，用于重连与冷记录展示恢复。 */
   toolExecutions?: readonly HarnessToolExecutionSnapshot[]
   /** 待处理的阻断式 Host UI 请求（存活于宿主 record，重连后仍可见）。 */

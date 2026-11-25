@@ -36,6 +36,8 @@ export function ForkThreadDialog() {
 
   const running = metadata?.status === 'running'
   const before = panel.position === 'before'
+  // `at` 带 entryId 表示从选中的助手回复分叉；不带 entryId 才是普通克隆。
+  const assistantFork = !before && panel.entryId !== undefined
 
   return (
     <Dialog
@@ -44,14 +46,24 @@ export function ForkThreadDialog() {
         if (!next) closeFork()
       }}
     >
-      <DialogContent aria-label={before ? '从消息分叉' : '克隆会话'}>
+      <DialogContent
+        aria-label={before ? '从消息分叉' : assistantFork ? '从这条助手回复分叉' : '克隆会话'}
+      >
         <DialogHeader>
           <DialogTitle>
-            {before ? <Trans>从这条消息分叉</Trans> : <Trans>克隆当前会话</Trans>}
+            {before ? (
+              <Trans>从这条消息分叉</Trans>
+            ) : assistantFork ? (
+              <Trans>从这条助手回复分叉</Trans>
+            ) : (
+              <Trans>克隆当前会话</Trans>
+            )}
           </DialogTitle>
           <DialogDescription>
             {before ? (
               <Trans>将这条消息之前的对话复制到新会话，并把这条消息填入输入框。</Trans>
+            ) : assistantFork ? (
+              <Trans>将这条助手回复及之前的对话复制到新会话。</Trans>
             ) : (
               <Trans>将当前分支复制到新会话。</Trans>
             )}
@@ -106,7 +118,7 @@ export function ForkThreadDialog() {
             ) : (
               <GitForkIcon aria-hidden className="size-4" />
             )}
-            {before ? <Trans>创建独立分支</Trans> : <Trans>克隆为独立会话</Trans>}
+            {before || assistantFork ? <Trans>创建独立分支</Trans> : <Trans>克隆为独立会话</Trans>}
           </Button>
         </DialogFooter>
       </DialogContent>

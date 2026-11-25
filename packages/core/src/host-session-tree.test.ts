@@ -264,6 +264,32 @@ afterEach(async () => {
 })
 
 describe('会话树读取与导航', () => {
+  it('冷热快照按精确节点提供耗时与思考强度', async () => {
+    const created = await host.createThread()
+    const threadId = created.metadata.id
+    await host.setThinkingLevel(threadId, 'high')
+    await host.sendMessage(threadId, { content: '统计问题' })
+    await model.waitForPending()
+    model.release('统计回答')
+    await waitIdle(threadId)
+
+    const hot = await host.getThread(threadId)
+    const hotIndex = hot.messages.findIndex((message) => message.role === 'assistant')
+    expect(hotIndex).toBeGreaterThanOrEqual(0)
+    expect(hot.messageHistory?.[hotIndex]).toMatchObject({ thinkingLevel: 'high' })
+    const durationMs = hot.messageHistory?.[hotIndex]?.durationMs
+    expect(typeof durationMs).toBe('number')
+
+    // 冷读复用同一 sidecar 与当前分支思考历史，不依赖 live 记录。
+    await restartHost()
+    const cold = await host.getThread(threadId)
+    const coldIndex = cold.messages.findIndex((message) => message.role === 'assistant')
+    expect(cold.messageHistory?.[coldIndex]).toMatchObject({
+      durationMs,
+      thinkingLevel: 'high',
+    })
+  })
+
   it('读取真实 entryId、活动路径与多叉结构', async () => {
     const threadId = await createTurn('第一问', '第一答')
     await addTurn(threadId, '第二问', '第二答')

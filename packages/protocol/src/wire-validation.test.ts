@@ -138,6 +138,53 @@ describe('R5 wire 形状守卫', () => {
     ).toBe(false)
   })
 
+  it('快照历史信息与消息等长，只接受受控耗时与思考强度', async () => {
+    const { isThreadSnapshot } = await import('./wire-validation.js')
+    const metadata = { id: 't1', status: 'idle' }
+    const user = { role: 'user', content: '你好', timestamp: 1 }
+    const assistant = {
+      role: 'assistant',
+      content: [{ type: 'text', text: '回答' }],
+      api: 'openai-completions',
+      provider: 'test',
+      model: 'model',
+      usage: {
+        input: 1,
+        output: 2,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 3,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: 'stop',
+      timestamp: 2,
+    }
+    expect(
+      isThreadSnapshot({
+        metadata,
+        messages: [user, assistant],
+        messageHistory: [null, { durationMs: 1200, thinkingLevel: 'high' }],
+      }),
+    ).toBe(true)
+    expect(isThreadSnapshot({ metadata, messages: [user], messageHistory: [null, null] })).toBe(
+      false,
+    )
+    expect(
+      isThreadSnapshot({
+        metadata,
+        messages: [user],
+        messageHistory: [{ durationMs: -1 }],
+      }),
+    ).toBe(false)
+    expect(
+      isThreadSnapshot({
+        metadata,
+        messages: [user],
+        messageHistory: [{ thinkingLevel: 1 }],
+      }),
+    ).toBe(false)
+  })
+
   it('运行统计接受运行中/结算形状，并随元数据校验', async () => {
     const { isRunMetrics, isThreadMetadata } = await import('./wire-validation.js')
     expect(isRunMetrics({ status: 'running', outputTokens: 0 })).toBe(true)

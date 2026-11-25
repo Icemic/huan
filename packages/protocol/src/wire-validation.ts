@@ -874,6 +874,15 @@ export const isRunMetrics = (value: unknown): value is HarnessRunMetrics =>
       Number.isFinite(value.firstResponseMs) &&
       value.firstResponseMs >= 0))
 
+const isMessageHistory = (value: unknown): boolean =>
+  value === null ||
+  (isRecord(value) &&
+    (value.durationMs === undefined ||
+      (typeof value.durationMs === 'number' &&
+        Number.isFinite(value.durationMs) &&
+        value.durationMs >= 0)) &&
+    isOptionalString(value.thinkingLevel))
+
 const isToolExecutionSnapshot = (value: unknown): boolean =>
   isRecord(value) &&
   typeof value.toolCallId === 'string' &&
@@ -988,11 +997,19 @@ export const isThreadSnapshot = (value: unknown): value is HarnessThreadSnapshot
   ) {
     return false
   }
-  if (value.messageEntryIds === undefined) return true
+  if (
+    value.messageEntryIds !== undefined &&
+    (!Array.isArray(value.messageEntryIds) ||
+      value.messageEntryIds.length !== value.messages.length ||
+      !value.messageEntryIds.every((entry) => entry === null || typeof entry === 'string'))
+  ) {
+    return false
+  }
   return (
-    Array.isArray(value.messageEntryIds) &&
-    value.messageEntryIds.length === value.messages.length &&
-    value.messageEntryIds.every((entry) => entry === null || typeof entry === 'string')
+    value.messageHistory === undefined ||
+    (Array.isArray(value.messageHistory) &&
+      value.messageHistory.length === value.messages.length &&
+      value.messageHistory.every(isMessageHistory))
   )
 }
 

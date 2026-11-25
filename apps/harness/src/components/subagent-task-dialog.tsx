@@ -216,13 +216,7 @@ function SubagentMessages({ view }: { view: HarnessSubagentTaskView | undefined 
   return (
     <div data-slot="huan-subagent-messages" className="flex flex-col gap-4">
       {views.map((message) => (
-        <ChatMessage
-          key={message.id}
-          view={message}
-          threadId={task.taskId}
-          title={task.agent}
-          readOnly
-        />
+        <ChatMessage key={message.id} view={message} threadId={task.taskId} readOnly />
       ))}
     </div>
   )

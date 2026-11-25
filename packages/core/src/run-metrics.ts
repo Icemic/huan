@@ -177,6 +177,17 @@ function readMetrics(source: BranchSource): Record<string, HarnessRunMetrics> {
   return records
 }
 
+/** 读取当前分支上精确节点的统计记录；其他分支的旧记录不参与匹配。 */
+export function runMetricsFromBranch(source: BranchSource): ReadonlyMap<string, HarnessRunMetrics> {
+  const records = readMetrics(source)
+  const branchRecords = new Map<string, HarnessRunMetrics>()
+  for (const entry of source.getBranch()) {
+    const metrics = records[entry.id]
+    if (metrics) branchRecords.set(entry.id, metrics)
+  }
+  return branchRecords
+}
+
 /** 按目标分支的节点倒序查找，旧分支的统计不会跨分支显示。 */
 export function latestRunMetricsFromBranch(source: BranchSource): HarnessRunMetrics | undefined {
   const records = readMetrics(source)
