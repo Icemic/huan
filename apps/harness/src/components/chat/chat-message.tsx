@@ -193,7 +193,7 @@ function MessageActions({
         <span
           data-slot="huan-message-stats"
           title={statsText}
-          className="invisible min-w-0 truncate text-right tabular-nums opacity-0 transition-opacity group-focus-within/actions:visible group-focus-within/actions:opacity-100 group-hover/actions:visible group-hover/actions:opacity-100"
+          className="invisible min-w-0 truncate text-right font-normal tabular-nums opacity-0 transition-opacity group-focus-within/actions:visible group-focus-within/actions:opacity-100 group-hover/actions:visible group-hover/actions:opacity-100"
         >
           {statsText}
         </span>

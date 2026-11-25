@@ -58,6 +58,10 @@ export interface HarnessAssistantMessageStats {
   durationMs?: number
   inputTokens?: number
   outputTokens?: number
+  /** 组内所有模型响应的缓存读取 token；未报告时为 0。 */
+  cacheReadTokens?: number
+  /** 组内所有模型响应的缓存写入 token；未报告时为 0。 */
+  cacheWriteTokens?: number
   /** 实际返回的模型；优先 responseModel。 */
   model?: string
   /** 生成该回复时生效的思考强度。 */
@@ -297,9 +301,11 @@ type GroupAccumulator = {
   lastAssistant: HarnessAssistantMessage
   /** 最后一条原始模型消息在快照中的下标；用于对齐历史统计。 */
   lastAssistantIndex: number
-  /** 组内所有模型响应的输入/输出用量。 */
+  /** 组内所有模型响应的输入/输出及缓存用量。 */
   inputTokens: number
   outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
   /** 最后一条模型响应自身的正文；不拼进较早响应。 */
   lastAssistantText?: string
   /** 组内最后一条权威消息的来源 entryId（用于树定位）。 */
@@ -377,6 +383,8 @@ const projectAssistantContent = (
   group.sourceEntryId = sourceEntryId ?? group.sourceEntryId
   group.inputTokens += Number.isFinite(message.usage.input) ? message.usage.input : 0
   group.outputTokens += Number.isFinite(message.usage.output) ? message.usage.output : 0
+  group.cacheReadTokens += Number.isFinite(message.usage.cacheRead) ? message.usage.cacheRead : 0
+  group.cacheWriteTokens += Number.isFinite(message.usage.cacheWrite) ? message.usage.cacheWrite : 0
   const texts: string[] = []
 
   for (const part of message.content) {
@@ -442,6 +450,8 @@ const buildAssistantView = (
     ...(history?.durationMs !== undefined ? { durationMs: history.durationMs } : {}),
     inputTokens: group.inputTokens,
     outputTokens: group.outputTokens,
+    cacheReadTokens: group.cacheReadTokens,
+    cacheWriteTokens: group.cacheWriteTokens,
     ...(model ? { model } : {}),
     ...(history?.thinkingLevel ? { thinkingLevel: history.thinkingLevel } : {}),
   }
@@ -577,6 +587,8 @@ const projectFrom = (
             lastAssistantIndex: index,
             inputTokens: 0,
             outputTokens: 0,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
             sourceEntryId,
           }
         }

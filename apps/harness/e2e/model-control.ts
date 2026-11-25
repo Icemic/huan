@@ -10,7 +10,13 @@ export type ManualStreamPlan = {
 export type ScriptedTurn = {
   tool?: { name: string; args: Record<string, unknown> }
   text?: string
+  /** 未缓存输入 token；默认 5。 */
+  inputTokens?: number
   outputTokens?: number
+  /** 缓存读取 token，写入 `prompt_tokens_details.cached_tokens`。 */
+  cacheRead?: number
+  /** 缓存写入 token，写入 `prompt_tokens_details.cache_write_tokens`。 */
+  cacheWrite?: number
 }
 
 /** 流状态：测试可查询完成数，确保断开/恢复断言不依赖固定睡眠。 */
@@ -121,18 +127,35 @@ function createScriptedResponse(turn: ScriptedTurn): Response {
     created: 0,
     model: 'huan-test',
   }
-  const usage =
-    turn.outputTokens === undefined
-      ? ''
-      : chunk({
-          ...base,
-          choices: [],
-          usage: {
-            prompt_tokens: 5,
-            completion_tokens: turn.outputTokens,
-            total_tokens: 5 + turn.outputTokens,
-          },
-        })
+  const inputTokens = turn.inputTokens ?? 5
+  const cacheRead = turn.cacheRead ?? 0
+  const cacheWrite = turn.cacheWrite ?? 0
+  const outputTokens = turn.outputTokens ?? 0
+  // 只有显式给出用量字段时才附 usage；保持既有轮次的响应形状不变。
+  const hasUsage =
+    turn.outputTokens !== undefined ||
+    turn.inputTokens !== undefined ||
+    turn.cacheRead !== undefined ||
+    turn.cacheWrite !== undefined
+  const usage = !hasUsage
+    ? ''
+    : chunk({
+        ...base,
+        choices: [],
+        usage: {
+          prompt_tokens: inputTokens + cacheRead + cacheWrite,
+          completion_tokens: outputTokens,
+          total_tokens: inputTokens + cacheRead + cacheWrite + outputTokens,
+          ...(cacheRead > 0 || cacheWrite > 0
+            ? {
+                prompt_tokens_details: {
+                  cached_tokens: cacheRead,
+                  cache_write_tokens: cacheWrite,
+                },
+              }
+            : {}),
+        },
+      })
   if (turn.tool) {
     return new Response(
       chunk({

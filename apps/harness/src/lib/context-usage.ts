@@ -27,10 +27,10 @@ export const contextUsageProgress = (percent: number | null | undefined): number
 /**
  * 缓存命中率 = cacheRead / (input + cacheRead + cacheWrite)。
  *
- * 分母为 0 或非有限值时返回 undefined，由界面显示占位符而不是伪造 0%。
+ * 分母为 0 或非有限值时返回 undefined，由调用方决定显示占位符或省略。
  */
 export const contextUsageCacheHitRate = (
-  tokens: HarnessThreadStats['tokens'],
+  tokens: Pick<HarnessThreadStats['tokens'], 'input' | 'cacheRead' | 'cacheWrite'>,
 ): number | undefined => {
   const denominator = tokens.input + tokens.cacheRead + tokens.cacheWrite
   if (!Number.isFinite(denominator) || denominator <= 0) return undefined

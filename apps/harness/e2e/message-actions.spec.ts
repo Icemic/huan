@@ -63,8 +63,14 @@ test('助手整轮/最终响应复制与历史统计在刷新后保留', async (
   await selectModel(page)
   await selectThinking(page, 'high')
   await scriptTurns(request, [
-    { tool: { name: 'e2e-wrap', args: { note: toolMarker } }, outputTokens: 2 },
-    { text: finalText, outputTokens: 5 },
+    {
+      tool: { name: 'e2e-wrap', args: { note: toolMarker } },
+      inputTokens: 20,
+      cacheRead: 10,
+      cacheWrite: 10,
+      outputTokens: 2,
+    },
+    { text: finalText, inputTokens: 20, cacheRead: 20, cacheWrite: 20, outputTokens: 5 },
   ])
   await sendMessage(page, userText)
 
@@ -92,10 +98,12 @@ test('助手整轮/最终响应复制与历史统计在刷新后保留', async (
 
   const stats = assistant.locator('[data-slot="huan-message-stats"]')
   await expect(stats).toHaveCount(1)
-  await expect(stats).toContainText('↓7 tokens')
+  await expect(stats).toContainText('↑40 ↓7 tokens')
+  await expect(stats).toContainText('缓存命中 30.0%')
   await expect(stats).toContainText('huan-test')
   await expect(stats).toContainText('思考 high')
   await expect(stats).toHaveText(/(?:ms| s)/)
+  await expect(stats).toHaveCSS('font-weight', '400')
 
   // 离开按钮焦点和悬停区域后隐藏统计，行高保持不变。
   await messageInput(page).focus()
@@ -123,10 +131,12 @@ test('助手整轮/最终响应复制与历史统计在刷新后保留', async (
   const coldAssistant = assistantMessages(page).last()
   await expect(coldAssistant).toContainText(finalText)
   const coldStats = coldAssistant.locator('[data-slot="huan-message-stats"]')
-  await expect(coldStats).toContainText('↓7 tokens')
+  await expect(coldStats).toContainText('↑40 ↓7 tokens')
+  await expect(coldStats).toContainText('缓存命中 30.0%')
   await expect(coldStats).toContainText('huan-test')
   await expect(coldStats).toContainText('思考 high')
   await expect(coldStats).toHaveText(/(?:ms| s)/)
+  await expect(coldStats).toHaveCSS('font-weight', '400')
 })
 
 test('助手仅在已结算回复处 at 分叉，对话框与普通克隆区分', async ({ page, request }) => {

@@ -38,22 +38,16 @@ describe('上下文用量展示计算', () => {
     expect(
       contextUsageCacheHitRate({
         input: 50,
-        output: 10,
         cacheRead: 30,
         cacheWrite: 20,
-        total: 110,
       }),
     ).toBe(0.3)
-    expect(
-      contextUsageCacheHitRate({ input: 0, output: 10, cacheRead: 0, cacheWrite: 0, total: 10 }),
-    ).toBeUndefined()
+    expect(contextUsageCacheHitRate({ input: 0, cacheRead: 0, cacheWrite: 0 })).toBeUndefined()
     expect(
       contextUsageCacheHitRate({
         input: Number.NaN,
-        output: 0,
         cacheRead: 0,
         cacheWrite: 0,
-        total: 0,
       }),
     ).toBeUndefined()
   })

@@ -640,9 +640,43 @@ describe('message-view（独立展示投影）', () => {
       durationMs: 1234,
       inputTokens: 10,
       outputTokens: 20,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
       model: 'actual-model',
       thinkingLevel: 'high',
     })
+  })
+
+  it('缓存读写量在助手组内跨模型响应合计，未报告时为 0', () => {
+    const call = { type: 'toolCall' as const, id: 'tc1', name: 'read', arguments: {} }
+    const usage = (input: number, cacheRead: number, cacheWrite: number, output: number) => ({
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      totalTokens: input + output + cacheRead + cacheWrite,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    })
+    const views = projectHarnessMessages(
+      input([
+        user('问题'),
+        assistant([call], { stopReason: 'toolUse', usage: usage(20, 10, 10, 2) }),
+        toolResult('tc1', [{ type: 'text', text: '工具结果' }]),
+        assistant([{ type: 'text', text: '回答' }], { usage: usage(20, 20, 20, 5) }),
+      ]),
+    )
+    expect(views[1]?.stats).toMatchObject({
+      inputTokens: 40,
+      outputTokens: 7,
+      cacheReadTokens: 30,
+      cacheWriteTokens: 30,
+    })
+
+    // 模型未报告缓存时仍保留 0，由展示层按分母决定是否省略。
+    const noCache = projectHarnessMessages(
+      input([user('问题'), assistant([{ type: 'text', text: '回答' }])]),
+    )
+    expect(noCache[1]?.stats).toMatchObject({ cacheReadTokens: 0, cacheWriteTokens: 0 })
   })
 
   it('新压缩取消时已有摘要保持锚点，助手组不会跨过操作位置', () => {
