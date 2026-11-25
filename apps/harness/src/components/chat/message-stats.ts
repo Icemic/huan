@@ -11,7 +11,7 @@ import {
   formatContextPercent,
   formatContextTokenCount,
 } from '@/lib/context-usage'
-import { formatRunMetricsDuration } from '@/lib/run-metrics'
+import { formatRunMetricsDuration, formatRunMetricsSpeed, runMetricsSpeed } from '@/lib/run-metrics'
 
 export const messageStatsText = (
   stats: HarnessAssistantMessageStats | undefined,
@@ -39,6 +39,8 @@ export const messageStatsText = (
   if (cacheHitRate !== undefined) {
     parts.push(`${formatContextPercent(cacheHitRate * 100)}`)
   }
+  const speed = runMetricsSpeed(stats)
+  if (speed !== undefined) parts.push(formatRunMetricsSpeed(speed))
   if (stats.model) parts.push(stats.model)
   if (stats.thinkingLevel) parts.push(`${stats.thinkingLevel}`)
   return parts.length > 0 ? parts.join(' · ') : undefined

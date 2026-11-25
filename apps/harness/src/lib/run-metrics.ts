@@ -7,11 +7,14 @@
 import type { HarnessRunMetrics } from '@huan/protocol'
 
 /** 本轮平均速度（tokens/s）；数据不足时返回 undefined。 */
-export const runMetricsSpeed = (metrics: HarnessRunMetrics | undefined): number | undefined => {
-  if (!metrics) return undefined
-  if (!(metrics.outputTokens > 0)) return undefined
-  if (metrics.durationMs === undefined || !(metrics.durationMs > 0)) return undefined
-  return (metrics.outputTokens * 1000) / metrics.durationMs
+export const runMetricsSpeed = (
+  metrics: Partial<Pick<HarnessRunMetrics, 'outputTokens' | 'durationMs'>> | undefined,
+): number | undefined => {
+  const { outputTokens, durationMs } = metrics ?? {}
+  if (outputTokens === undefined || !(outputTokens > 0)) return undefined
+  if (durationMs === undefined || !(durationMs > 0)) return undefined
+  const speed = (outputTokens * 1000) / durationMs
+  return Number.isFinite(speed) ? speed : undefined
 }
 
 /** 平均速度文本；未知显示破折号。 */
