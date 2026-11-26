@@ -98,13 +98,17 @@ SOFTWARE.
 - 安装版本：3.14.24；许可：MIT（许可文本随依赖分发）。
 - 用途：会话树可见行虚拟渲染、动态行高测量与索引定位，滚动容器继续使用官方ScrollArea。
 
-## Geist 可变字体
+## Fontsource 可变字体（Geist / Noto Sans SC / Fira Code）
 
-- 来源：https://github.com/vercel/geist-font
-- 包：`@fontsource-variable/geist`
+- 来源：
+  - Geist：https://github.com/vercel/geist-font（`@fontsource-variable/geist@5.3.0`）
+  - Noto Sans SC（思源黑体 SC 同源开源版本）：https://github.com/notofonts/noto-cjk（`@fontsource-variable/noto-sans-sc@5.3.1`）
+  - Fira Code：https://github.com/tonsky/FiraCode（`@fontsource-variable/fira-code@5.3.0`）
 - 许可：SIL Open Font License 1.1
 
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font) Geist-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+Google Inc. (Noto Sans SC)
+Copyright 2014-2020 The Fira Code Project Authors (https://github.com/tonsky/FiraCode)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

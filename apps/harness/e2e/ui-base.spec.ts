@@ -300,6 +300,8 @@ test('主题切换写入本地存储，刷新与跟随系统均可恢复', async
       send: geometry('[aria-label="发送消息"]'),
       radius: getComputedStyle(document.documentElement).getPropertyValue('--radius').trim(),
       font: getComputedStyle(document.body).fontFamily,
+      fontWeight: getComputedStyle(document.body).fontWeight,
+      monoFont: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim(),
     }
   })
   for (const key of ['theme', 'add', 'model', 'thinking', 'session', 'send'] as const) {
@@ -312,6 +314,10 @@ test('主题切换写入本地存储，刷新与跟随系统均可恢复', async
   expect(compact.thinking.x + compact.thinking.width).toBeLessThanOrEqual(compact.send.x)
   expect(compact.radius).toBe('0.25rem')
   expect(compact.font).toContain('Geist Variable')
+  expect(compact.font).toContain('Noto Sans SC Variable')
+  expect(compact.fontWeight).toBe('450')
+  expect(compact.monoFont).toContain('Fira Code Variable')
+  expect(compact.monoFont).toContain('Noto Sans SC Variable')
 
   await themeTrigger().click()
   await page.getByRole('option', { name: '跟随系统' }).click()

@@ -2,7 +2,9 @@
 @import "shadcn/tailwind.css";
 @import "tw-animate-css";
 @import "tw-shimmer";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/noto-sans-sc/wght.css";
+@import "@fontsource-variable/fira-code/wght.css";
 
 /* 主题随 html.dark 类切换，而不是只跟随系统媒体查询。 */
 @custom-variant dark (&:is(.dark *));
@@ -84,6 +86,9 @@
 
 /* 通用界面 tokens 参考末语工坊（shadcn base-nova / Base UI，MIT）。 */
 :root {
+  --body-font:
+    "Geist Variable", "Noto Sans SC Variable", ui-sans-serif, system-ui,
+    sans-serif;
   --radius: 0.25rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -173,11 +178,13 @@
 }
 
 @theme inline {
-  --font-sans:
-    "Geist Variable", "Source Han Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--body-font);
   --font-mono:
-    "FiraCode Nerd Font Mono", "Source Han Sans", ui-monospace, monospace;
+    "Fira Code Variable", "Noto Sans SC Variable", ui-monospace,
+    SFMono-Regular, Menlo, Consolas, monospace;
   --font-heading: var(--font-sans);
+  /* 可变字体默认字重设为 450，增加笔画饱满度且不显加粗。 */
+  --font-weight-normal: 450;
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -256,9 +263,15 @@
   }
   html {
     @apply font-sans;
+    font-weight: var(--font-weight-normal);
   }
   body {
     @apply bg-background text-foreground;
+  }
+  /* 参考 moyu-docs：代码与等宽文本默认采用 450 字重；Shiki 语法粗体仍由 token 样式覆盖。 */
+  :where(code, kbd, samp, pre),
+  .font-mono {
+    font-weight: 450;
   }
   html.dark {
     color-scheme: dark;

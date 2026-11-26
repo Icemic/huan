@@ -103,7 +103,7 @@ test('助手整轮/最终响应复制与历史统计在刷新后保留', async (
   await expect(stats).toContainText('huan-test')
   await expect(stats).toHaveText(/ · high$/)
   await expect(stats).toHaveText(/(?:ms| s)/)
-  await expect(stats).toHaveCSS('font-weight', '400')
+  await expect(stats).toHaveCSS('font-weight', '450')
 
   // 离开按钮焦点和悬停区域后隐藏统计，行高保持不变。
   await messageInput(page).focus()
@@ -136,7 +136,7 @@ test('助手整轮/最终响应复制与历史统计在刷新后保留', async (
   await expect(coldStats).toContainText('huan-test')
   await expect(coldStats).toHaveText(/ · high$/)
   await expect(coldStats).toHaveText(/(?:ms| s)/)
-  await expect(coldStats).toHaveCSS('font-weight', '400')
+  await expect(coldStats).toHaveCSS('font-weight', '450')
 })
 
 test('助手仅在已结算回复处 at 分叉，对话框与普通克隆区分', async ({ page, request }) => {
