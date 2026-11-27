@@ -10,7 +10,13 @@ import {
   WorkspaceStateUnavailableError,
   WorkspaceValidationError,
 } from '@huan/core'
-import type { HarnessClient, HarnessThreadImportSource } from '@huan/protocol'
+import type {
+  HarnessClient,
+  HarnessHostUiResponse,
+  HarnessQuestionnaireReply,
+  HarnessThreadImportSource,
+} from '@huan/protocol'
+import { isHarnessQuestionnaireReply } from '@huan/protocol'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { ServerConfig } from './config.js'
@@ -27,6 +33,28 @@ const IMPORT_BODY_LIMIT_BYTES = IMPORT_UPLOAD_MAX_BYTES + 4 * 1024 * 1024
 
 /** 设置保存请求体上限：完整文件 + JSON 包装余量。 */
 const SETTINGS_BODY_LIMIT_BYTES = SETTINGS_CONTENT_MAX_BYTES + 64 * 1024
+
+/**
+ * 线程 Host UI 应答体上限：问卷最大 4 题 × 2000 字自由文本，加上选项 ID
+ * 与 JSON 包装的余量；超限在读取正文前直接拒绝（413）。
+ */
+const HOST_UI_BODY_LIMIT_BYTES = 64 * 1024
+
+/**
+ * 问卷应答的结构守卫：区分「结构错误」（400）与「与待答请求不符」（409）。
+ * 选项归属、题型匹配等语义由 core 按原请求继续校验。
+ */
+const isQuestionnaireResponse = (
+  value: unknown,
+): value is { requestId: string; questionnaire: HarnessQuestionnaireReply } => {
+  if (value === null || typeof value !== 'object') return false
+  const response = value as { requestId?: unknown; questionnaire?: unknown }
+  return (
+    typeof response.requestId === 'string' &&
+    response.requestId.length > 0 &&
+    isHarnessQuestionnaireReply(response.questionnaire)
+  )
+}
 
 /** 解析导入源（路径或上传文本）；无效输入返回 undefined。 */
 function parseImportSource(value: unknown): HarnessThreadImportSource | undefined {
@@ -764,9 +792,31 @@ export function createApp(piClient: HarnessClient, config: ServerConfig): Hono {
     return c.body(null, 204)
   })
 
+  app.use(
+    '/api/pi/threads/:id/host-ui',
+    bodyLimit({
+      maxSize: HOST_UI_BODY_LIMIT_BYTES,
+      onError: (c) => c.json({ error: 'host-ui-payload-too-large' }, 413),
+    }),
+  )
+
   app.post('/api/pi/threads/:id/host-ui', async (c) => {
-    const { response } = await c.req.json()
-    await piClient.respondToHostUiRequest(c.req.param('id'), response)
+    const body: unknown = await c.req.json().catch(() => undefined)
+    const response =
+      body && typeof body === 'object' && 'response' in body ? body.response : undefined
+    if (!response || typeof response !== 'object' || Array.isArray(response)) {
+      return c.json({ error: 'invalid-host-ui-response' }, 400)
+    }
+    // 问卷：结构不合法返 400；与待答请求不符、选项越界或已结算返 409（不乐观成功）。
+    if ('questionnaire' in response) {
+      if (!isQuestionnaireResponse(response)) {
+        return c.json({ error: 'invalid-questionnaire-response' }, 400)
+      }
+      const accepted = await piClient.respondToHostUiRequest(c.req.param('id'), response)
+      return accepted ? c.body(null, 204) : c.json({ error: 'questionnaire-conflict' }, 409)
+    }
+    // 原有四种请求保持幂等语义：未接受（未知/已结算/非法）仍返回 204。
+    await piClient.respondToHostUiRequest(c.req.param('id'), response as HarnessHostUiResponse)
     return c.body(null, 204)
   })
 

@@ -14,6 +14,8 @@ import type {
   HarnessHostInteractionSnapshot,
   HarnessHostUiRequest,
   HarnessHostUiResponse,
+  HarnessQuestionnaireReply,
+  HarnessQuestionnaireRequest,
 } from '@huan/protocol'
 import type { HarnessBrowser } from '@huan/react'
 import { createStore, type StoreApi } from 'zustand/vanilla'
@@ -33,6 +35,28 @@ export interface ThreadRequestDraft {
   error: string | undefined
 }
 
+/** 单题草稿：选择题勾选与自由文字并存，提交前按题型归一。 */
+export interface QuestionnaireAnswerDraft {
+  optionIds: readonly string[]
+  text: string
+}
+
+/**
+ * 问卷草稿：按 threadId+requestId 保留，与 text 草稿完全分离。
+ *
+ * 草稿只活在本窗口运行期间：收起卡片、切换页签或会话不丢输入，刷新后从
+ * 权威快照重建空草稿（未提交内容不跨窗口/不落盘）。
+ */
+export interface QuestionnaireDraft {
+  threadId: string
+  /** 当前页签；单题时也用于键盘导航定位。 */
+  activeQuestionId: string
+  collapsed: boolean
+  answers: Readonly<Record<string, QuestionnaireAnswerDraft>>
+  busy: boolean
+  error: string | undefined
+}
+
 /** Host feature 状态。 */
 export interface HostFeatureState {
   /** 按 requestId 索引的 Host 级答案；editor 初值来自 prefill。 */
@@ -41,6 +65,8 @@ export interface HostFeatureState {
   dismissedNotifications: ReadonlySet<string>
   /** 按 `${threadId}:${requestId}` 索引的会话级答案。 */
   threadAnswers: Readonly<Record<string, ThreadRequestDraft>>
+  /** 按 `${threadId}:${requestId}` 索引的问卷草稿（与 text 草稿隔离）。 */
+  threadQuestionnaires: Readonly<Record<string, QuestionnaireDraft>>
   refreshing: boolean
   disposed: boolean
 
@@ -53,6 +79,21 @@ export interface HostFeatureState {
   /** 根据当前会话的待答请求初始化/清理草稿；保留同 requestId 已有答案。 */
   syncThreadRequests: (threadId: string, requests: readonly HarnessHostUiRequest[]) => void
   setThreadAnswer: (threadId: string, requestId: string, text: string) => void
+  /** 局部更新某题草稿（选项或文字）；未变更字段保持原值。 */
+  setQuestionnaireAnswer: (
+    threadId: string,
+    requestId: string,
+    questionId: string,
+    patch: Partial<QuestionnaireAnswerDraft>,
+  ) => void
+  setQuestionnaireActive: (threadId: string, requestId: string, questionId: string) => void
+  setQuestionnaireCollapsed: (threadId: string, requestId: string, collapsed: boolean) => void
+  /** 提交整份问卷（已回答或拒答）；失败保留当前输入。 */
+  respondThreadQuestionnaire: (
+    threadId: string,
+    requestId: string,
+    reply: HarnessQuestionnaireReply,
+  ) => Promise<boolean>
   /** 应答会话级请求；工具关联请求同样可在此应答。 */
   respondThreadRequest: (
     threadId: string,
@@ -89,6 +130,26 @@ const threadRequestDraftOf = (
   error: undefined,
 })
 
+/** 问卷请求的类型守卫：其他四种请求继续使用 text 草稿。 */
+const isQuestionnaireRequest = (
+  request: HarnessHostUiRequest,
+): request is HarnessQuestionnaireRequest => request.kind === 'questionnaire'
+
+/** 新建问卷草稿：每题空答案，页签落在第一题，展开状态。 */
+const questionnaireDraftOf = (
+  threadId: string,
+  request: HarnessQuestionnaireRequest,
+): QuestionnaireDraft => ({
+  threadId,
+  activeQuestionId: request.questions[0]?.id ?? '',
+  collapsed: false,
+  answers: Object.fromEntries(
+    request.questions.map((question) => [question.id, { optionIds: [], text: '' }]),
+  ),
+  busy: false,
+  error: undefined,
+})
+
 /** 从 Host 级快照收敛答案与忽略集合；已有请求保留用户输入。 */
 const syncInteractionState = (
   state: HostFeatureState,
@@ -117,6 +178,7 @@ export const createHostFeatureStore = (
     interactionDrafts: {},
     dismissedNotifications: new Set(),
     threadAnswers: {},
+    threadQuestionnaires: {},
     refreshing: false,
     disposed: false,
 
@@ -218,20 +280,42 @@ export const createHostFeatureStore = (
     syncThreadRequests: (threadId, requests) => {
       const state = get()
       if (state.disposed) return
-      const keys = new Set(requests.map((request) => threadAnswerKey(threadId, request.id)))
+      const textRequests = requests.filter((request) => !isQuestionnaireRequest(request))
+      const questionnaireRequests = requests.filter(isQuestionnaireRequest)
+
+      // text 草稿：只保留当前会话仍在等待的普通请求。
+      const textKeys = new Set(textRequests.map((request) => threadAnswerKey(threadId, request.id)))
       const threadAnswers: Record<string, ThreadRequestDraft> = {}
       for (const [key, draft] of Object.entries(state.threadAnswers)) {
         // 切走会话时丢弃其短期答案；同会话保留仍存在的请求输入。
         if (draft.threadId !== threadId) continue
-        if (keys.has(key)) {
-          threadAnswers[key] = draft
-        }
+        if (textKeys.has(key)) threadAnswers[key] = draft
       }
-      for (const request of requests) {
+      for (const request of textRequests) {
         const key = threadAnswerKey(threadId, request.id)
         threadAnswers[key] = state.threadAnswers[key] ?? threadRequestDraftOf(threadId, request)
       }
-      set({ threadAnswers })
+
+      // 问卷草稿：只收敛当前会话；其他会话的草稿在本窗口运行期间保留（切换会话不丢输入）。
+      const questionnaireKeys = new Set(
+        questionnaireRequests.map((request) => threadAnswerKey(threadId, request.id)),
+      )
+      const threadQuestionnaires: Record<string, QuestionnaireDraft> = {}
+      for (const [key, draft] of Object.entries(state.threadQuestionnaires)) {
+        if (draft.threadId !== threadId) {
+          threadQuestionnaires[key] = draft
+          continue
+        }
+        // 已从快照移除的请求不重建（异步结果也不例外）。
+        if (questionnaireKeys.has(key)) threadQuestionnaires[key] = draft
+      }
+      for (const request of questionnaireRequests) {
+        const key = threadAnswerKey(threadId, request.id)
+        threadQuestionnaires[key] =
+          state.threadQuestionnaires[key] ?? questionnaireDraftOf(threadId, request)
+      }
+
+      set({ threadAnswers, threadQuestionnaires })
     },
 
     setThreadAnswer: (threadId, requestId, text) => {
@@ -248,6 +332,97 @@ export const createHostFeatureStore = (
       })
     },
 
+    setQuestionnaireAnswer: (threadId, requestId, questionId, patch) => {
+      const state = get()
+      if (state.disposed) return
+      const key = threadAnswerKey(threadId, requestId)
+      const draft = state.threadQuestionnaires[key]
+      const current = draft?.answers[questionId]
+      if (!draft || !current) return
+      set({
+        threadQuestionnaires: {
+          ...state.threadQuestionnaires,
+          [key]: {
+            ...draft,
+            answers: {
+              ...draft.answers,
+              [questionId]: { ...current, ...patch },
+            },
+            error: undefined,
+          },
+        },
+      })
+    },
+
+    setQuestionnaireActive: (threadId, requestId, questionId) => {
+      const state = get()
+      if (state.disposed) return
+      const key = threadAnswerKey(threadId, requestId)
+      const draft = state.threadQuestionnaires[key]
+      if (!draft || draft.activeQuestionId === questionId) return
+      set({
+        threadQuestionnaires: {
+          ...state.threadQuestionnaires,
+          [key]: { ...draft, activeQuestionId: questionId },
+        },
+      })
+    },
+
+    setQuestionnaireCollapsed: (threadId, requestId, collapsed) => {
+      const state = get()
+      if (state.disposed) return
+      const key = threadAnswerKey(threadId, requestId)
+      const draft = state.threadQuestionnaires[key]
+      if (!draft || draft.collapsed === collapsed) return
+      set({
+        threadQuestionnaires: {
+          ...state.threadQuestionnaires,
+          [key]: { ...draft, collapsed },
+        },
+      })
+    },
+
+    respondThreadQuestionnaire: async (threadId, requestId, reply) => {
+      const state = get()
+      if (state.disposed) return false
+      const key = threadAnswerKey(threadId, requestId)
+      const draft = state.threadQuestionnaires[key]
+      if (!draft || draft.busy) return false
+      set({
+        threadQuestionnaires: {
+          ...state.threadQuestionnaires,
+          [key]: { ...draft, busy: true, error: undefined },
+        },
+      })
+      try {
+        await browser.client.respondToHostUiRequest(threadId, { requestId, questionnaire: reply })
+        if (get().disposed) return true
+        // 请求已被 SSE 移除时不重建草稿；已在位时只解除忙碌，保留提交内容。
+        const current = get().threadQuestionnaires[key]
+        if (current) {
+          set({
+            threadQuestionnaires: {
+              ...get().threadQuestionnaires,
+              [key]: { ...current, busy: false, error: undefined },
+            },
+          })
+        }
+        return true
+      } catch (error) {
+        // 失败保留全部输入，只附加可读错误。
+        const current = get().threadQuestionnaires[key]
+        if (current && !get().disposed) {
+          set({
+            threadQuestionnaires: {
+              ...get().threadQuestionnaires,
+              [key]: { ...current, busy: false, error: errorText(error) },
+            },
+          })
+        }
+        return false
+      }
+    },
+
     respondThreadRequest: async (threadId, requestId, respond) => {
       const state = get()
       if (state.disposed) return false
@@ -260,6 +435,8 @@ export const createHostFeatureStore = (
       if (!respond && (!request || request.kind === 'confirm' || request.kind === 'select')) {
         return false
       }
+      // 问卷不走 text 应答入口，统一由 respondThreadQuestionnaire 处理。
+      if (request?.kind === 'questionnaire') return false
       const response: HarnessHostUiResponse = respond ?? { requestId, value: draft.text }
       set({
         threadAnswers: {
@@ -308,6 +485,7 @@ export const createHostFeatureStore = (
         interactionDrafts: {},
         dismissedNotifications: new Set(),
         threadAnswers: {},
+        threadQuestionnaires: {},
         refreshing: false,
         disposed: true,
       })

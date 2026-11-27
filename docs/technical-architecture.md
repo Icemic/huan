@@ -143,6 +143,8 @@ JSONL 导入先逐行严格解析并校验 header/ID/版本/条目/父链，旧�
 
 服务端交互在record发布前承接project_trust与session_start；首次订阅及重连投递seq权威快照，答复/取消/超时/销毁唯一结算。启动装配遇UI等待即先返回服务实例，HTTP可用后同一装配继续，不重跑扩展。线程UI通过host_ui_update独立投递，不清空聊天流；重连快照携带当前通知/status/widget等。有调用方的编辑器指令与命令目标定向窗口，无调用方须主动应用，服务端原子领取防多窗重复；窗口保留原草稿可恢复。模式rpc；终端组件与未交付shutdown显式不支持，ctx.reload 接入同会话资源重载。commandContextActions使用独立record而非替换父会话，setup/血缘/取消和withSession按公开SDK接入。详见[Host UI迭代](iteration/2026-10/2026-10-31-feat-host-ui-startup.md)。
 
+主会话的内置 `ask_user_question` 在输入区上方展示结构化问卷。服务端按请求 ID 和调用来源登记，逐题校验后只结算一次；工具中止清理待答请求。启动期原有四类交互保持独立。提交结果随 Pi 工具消息保存；未提交答案仅保存在窗口 Zustand 中。见[提问工具迭代](iteration/2026-11/2026-11-28-feat-ask-user-question.md)。
+
 ### 3.2.7 设置与资源清单
 
 设置接口接受显式global目标、会话ID或起始cwd。global只读取/保存agentDir/settings.json，不查询项目路径或信任；项目/会话配置路径固定为cwd/.pi/settings.json。项目原文需要通过信任检查；旧的“无受保护资源”缓存不能授权后来新增的配置。原文有界读取，经公开分发的Pi settings schema校验，SDK SettingsManager.fromStorage只合并本次安全读取的原文。未知字段保留，SHA-256 revision防止旧窗口覆盖；与既有设置操作共用串行写队列，同目录临时文件原子替换并回读确认。全局模型范围保存推进候选目录，自动压缩保存复用live设置缓存同步并保留项目覆盖；其余字段继续按重载/重启要求生效，live模型保持原选择。

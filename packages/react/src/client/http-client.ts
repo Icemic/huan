@@ -65,7 +65,7 @@
  *   POST   /threads/:id/archive     → 204
  *   POST   /threads/:id/unarchive   → 204
  *   DELETE /threads/:id             → 204（线程本就不存在时同样）
- *   POST   /threads/:id/host-ui     → 204                        (body: { response })
+ *   POST   /threads/:id/host-ui     → 204（问卷冲突为 409）          (body: { response })
  *   GET    /threads/:id/subagents/:taskId         → HarnessSubagentTaskView
  *   POST   /threads/:id/subagents/:taskId/cancel  → 204
  *   POST   /threads/:id/subagents/:taskId/respond → 204          (body: { response })
@@ -1680,7 +1680,9 @@ export const createHarnessHttpClient = (options: HarnessHttpClientOptions = {}):
     },
 
     respondToHostUiRequest: async (threadId, response: HarnessHostUiResponse) => {
+      // 204 表示已接受；问卷冲突返回 409，走统一错误路径，不做乐观成功。
       await assertOk(await send(`${threadUrl(threadId)}/host-ui`, 'POST', { response }))
+      return true
     },
 
     subscribe,

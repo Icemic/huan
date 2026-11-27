@@ -780,8 +780,10 @@ export class LiveSessions {
   respondToHostUiRequest(
     threadId: string,
     response: import('@huan/protocol').HarnessHostUiResponse,
-  ): void {
-    this.records.get(threadId)?.uiBridge.resolve(response)
+  ): boolean {
+    // 返回是否接受：普通请求的拒绝保持幂等语义，由路由层决定 204；
+    // 问卷只有在「结构合法且与待答请求匹配」时才返回 true（否则 409）。
+    return this.records.get(threadId)?.uiBridge.resolve(response) ?? false
   }
 
   consumeHostUiDirective(

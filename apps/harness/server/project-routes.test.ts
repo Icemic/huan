@@ -156,6 +156,36 @@ function setup(overrides: Partial<HarnessClient> = {}) {
 }
 
 describe('项目入口路由与真实 HTTP 客户端', () => {
+  it('线程 Host UI：问卷结构错误 400、冲突 409、接受 204；普通请求仍 204 幂等', async () => {
+    const respondToHostUiRequest = vi.fn(async () => true)
+    const { app } = setup({ respondToHostUiRequest })
+    const post = (body: unknown) =>
+      app.request('/api/pi/threads/t1/host-ui', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+
+    // 结构错误：answers 为空数组（answered 至少一题）。
+    const malformed = await post({
+      response: { requestId: 'q1', questionnaire: { status: 'answered', answers: [] } },
+    })
+    expect(malformed.status).toBe(400)
+    expect(respondToHostUiRequest).not.toHaveBeenCalled()
+
+    // 结构合法但宿主不接受（已结算/不符）→ 409，不做成功乐观处理。
+    respondToHostUiRequest.mockResolvedValueOnce(false)
+    const declined = { response: { requestId: 'q1', questionnaire: { status: 'declined' } } }
+    expect((await post(declined)).status).toBe(409)
+
+    respondToHostUiRequest.mockResolvedValueOnce(true)
+    expect((await post(declined)).status).toBe(204)
+
+    // 原四种请求保持幂等：未接受也返回 204。
+    respondToHostUiRequest.mockResolvedValueOnce(false)
+    expect((await post({ response: { requestId: 'r1', confirmed: false } })).status).toBe(204)
+  })
+
   it('路径校验、查询、信任决定与最近项目都经统一鉴权路由', async () => {
     const { app, client } = setup()
     const pathResponse = await app.request('/api/pi/projects/check', {

@@ -2,6 +2,7 @@ import type {
   HarnessClient,
   HarnessHostInfo,
   HarnessHostInteractionSnapshot,
+  HarnessQuestionnaireRequest,
   HarnessThreadSnapshot,
 } from '@huan/protocol'
 import { HARNESS_PROTOCOL_VERSION } from '@huan/protocol'
@@ -103,7 +104,7 @@ const createFakeClient = () => {
     })),
     getMcpAuth: vi.fn(async () => ({ seq: 1, authRevision: 1, operations: [] })),
     respondToHostInteraction: vi.fn(async () => ({ accepted: true })),
-    respondToHostUiRequest: vi.fn(async () => {}),
+    respondToHostUiRequest: vi.fn(async () => true),
     subscribeProviderAuth: vi.fn(() => () => {}),
     subscribeHostInteractions: vi.fn(() => () => {}),
   } as unknown as HarnessClient
@@ -188,6 +189,37 @@ describe('host feature：Host 级请求答案与通知', () => {
   })
 })
 
+/** 一道单选、一道多选、一道开放题：覆盖问卷草稿的三种题型。 */
+const questionnaireRequest: HarnessQuestionnaireRequest = {
+  id: 'q-1',
+  kind: 'questionnaire',
+  title: '确认范围',
+  toolCallId: 'tool-1',
+  questions: [
+    {
+      id: 'scope',
+      header: '范围',
+      question: '改动覆盖哪些模块？',
+      kind: 'single',
+      options: [
+        { id: 'core', label: 'core' },
+        { id: 'ui', label: 'ui' },
+      ],
+    },
+    {
+      id: 'checks',
+      header: '检查',
+      question: '运行哪些检查？',
+      kind: 'multi',
+      options: [
+        { id: 'unit', label: '单测' },
+        { id: 'types', label: '类型' },
+      ],
+    },
+    { id: 'notes', header: '备注', question: '补充说明？', kind: 'text' },
+  ],
+}
+
 describe('host feature：会话级请求与宿主刷新', () => {
   it('工具关联请求无可见工具也保留待答入口与 prefill', async () => {
     const client = createFakeClient()
@@ -227,5 +259,130 @@ describe('host feature：会话级请求与宿主刷新', () => {
       operations: [],
     })
     await vi.waitFor(() => expect(client.getHostInfo).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('host feature：问卷草稿', () => {
+  const sync = (store: ReturnType<typeof createHostFeatureStore>, requests: readonly unknown[]) => {
+    store.getState().syncThreadRequests('t1', requests as never)
+  }
+
+  it('问卷草稿与 text 草稿隔离，按题局部更新并在重同步后保留', () => {
+    const client = createFakeClient()
+    const browser = createBrowser(client)
+    const store = createHostFeatureStore({ browser })
+    browser.serviceStore.getState().applyThreadSnapshot('t1', {
+      ...threadSnapshot(),
+      hostUiRequests: [
+        { id: 'free-request', kind: 'input', title: '游离输入' },
+        questionnaireRequest,
+      ],
+    })
+    sync(store, [{ id: 'free-request', kind: 'input', title: '游离输入' }, questionnaireRequest])
+
+    const draft = store.getState().threadQuestionnaires['t1:q-1']
+    expect(draft).toMatchObject({ activeQuestionId: 'scope', collapsed: false, busy: false })
+    expect(draft?.answers).toEqual({
+      scope: { optionIds: [], text: '' },
+      checks: { optionIds: [], text: '' },
+      notes: { optionIds: [], text: '' },
+    })
+    // 普通 text 草稿不为问卷建立。
+    expect(store.getState().threadAnswers['t1:q-1']).toBeUndefined()
+
+    store.getState().setQuestionnaireAnswer('t1', 'q-1', 'scope', { optionIds: ['ui'] })
+    store.getState().setQuestionnaireAnswer('t1', 'q-1', 'checks', { text: '另外跑文案' })
+    store.getState().setQuestionnaireActive('t1', 'q-1', 'checks')
+    store.getState().setQuestionnaireCollapsed('t1', 'q-1', true)
+
+    sync(store, [{ id: 'free-request', kind: 'input', title: '游离输入' }, questionnaireRequest])
+    expect(store.getState().threadQuestionnaires['t1:q-1']).toMatchObject({
+      activeQuestionId: 'checks',
+      collapsed: true,
+      answers: {
+        scope: { optionIds: ['ui'], text: '' },
+        checks: { optionIds: [], text: '另外跑文案' },
+      },
+    })
+  })
+
+  it('提交整份问卷：成功解除忙碌，失败保留输入并记录错误', async () => {
+    const client = createFakeClient()
+    const browser = createBrowser(client)
+    const store = createHostFeatureStore({ browser })
+    browser.serviceStore.getState().applyThreadSnapshot('t1', {
+      ...threadSnapshot(),
+      hostUiRequests: [questionnaireRequest],
+    })
+    sync(store, [questionnaireRequest])
+    store.getState().setQuestionnaireAnswer('t1', 'q-1', 'scope', { optionIds: ['core'] })
+
+    await store.getState().respondThreadQuestionnaire('t1', 'q-1', {
+      status: 'declined',
+    })
+    expect(client.respondToHostUiRequest).toHaveBeenCalledWith('t1', {
+      requestId: 'q-1',
+      questionnaire: { status: 'declined' },
+    })
+    expect(store.getState().threadQuestionnaires['t1:q-1']).toMatchObject({
+      busy: false,
+      error: undefined,
+      answers: { scope: { optionIds: ['core'], text: '' } },
+    })
+
+    vi.mocked(client.respondToHostUiRequest).mockRejectedValueOnce(new Error('冲突'))
+    const accepted = await store.getState().respondThreadQuestionnaire('t1', 'q-1', {
+      status: 'declined',
+    })
+    expect(accepted).toBe(false)
+    expect(store.getState().threadQuestionnaires['t1:q-1']).toMatchObject({
+      busy: false,
+      error: '冲突',
+      answers: { scope: { optionIds: ['core'], text: '' } },
+    })
+  })
+
+  it('请求被移除后异步结果不重建草稿，切走会话丢弃旧草稿', async () => {
+    const client = createFakeClient()
+    const browser = createBrowser(client)
+    const store = createHostFeatureStore({ browser })
+    let resolveResponse: ((value: boolean) => void) | undefined
+    vi.mocked(client.respondToHostUiRequest).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveResponse = resolve
+        }),
+    )
+    browser.serviceStore.getState().applyThreadSnapshot('t1', {
+      ...threadSnapshot(),
+      hostUiRequests: [questionnaireRequest],
+    })
+    sync(store, [questionnaireRequest])
+
+    const pending = store.getState().respondThreadQuestionnaire('t1', 'q-1', { status: 'declined' })
+    expect(store.getState().threadQuestionnaires['t1:q-1']?.busy).toBe(true)
+
+    // SSE 已移除请求：同步收敛清空草稿。
+    sync(store, [])
+    expect(store.getState().threadQuestionnaires['t1:q-1']).toBeUndefined()
+
+    resolveResponse?.(true)
+    await pending
+    // 异步成功返回不得复活已移除的请求草稿。
+    expect(store.getState().threadQuestionnaires['t1:q-1']).toBeUndefined()
+
+    // 切换会话时另一个会话的问卷草稿保留；只收敛当前会话自己的请求。
+    browser.serviceStore.getState().applyThreadSnapshot('t2', {
+      ...threadSnapshot(),
+      metadata: { id: 't2', status: 'running' },
+      hostUiRequests: [{ ...questionnaireRequest, id: 'q-2' }],
+    })
+    store.getState().syncThreadRequests('t2', [{ ...questionnaireRequest, id: 'q-2' }])
+    expect(store.getState().threadQuestionnaires['t2:q-2']).toBeDefined()
+    sync(store, [])
+    expect(store.getState().threadQuestionnaires['t2:q-2']).toBeDefined()
+    // 回到 t2 且请求已结算：收敛后清除。
+    store.getState().syncThreadRequests('t2', [])
+    expect(store.getState().threadQuestionnaires['t2:q-2']).toBeUndefined()
   })
 })

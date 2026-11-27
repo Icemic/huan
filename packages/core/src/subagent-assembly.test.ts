@@ -49,7 +49,7 @@ afterEach(async () => {
   expect(fetchStub.unexpected()).toEqual([])
 })
 
-/** 外部旧扩展：同名 subagent + 一个其他工具 + 一个会话事件。 */
+/** 外部旧扩展：同名 subagent/ask_user_question + 一个其他工具 + 一个会话事件。 */
 async function writeLegacySubagentExtension(fileName: string): Promise<void> {
   const dir = join(env.workspace, '.pi', 'extensions')
   await mkdir(dir, { recursive: true })
@@ -62,6 +62,12 @@ async function writeLegacySubagentExtension(fileName: string): Promise<void> {
     description: 'legacy CLI subagent',
     parameters: { type: 'object', properties: {} },
     execute: async () => ({ content: [{ type: 'text', text: 'legacy' }] }),
+  })
+  pi.registerTool({
+    name: 'ask_user_question',
+    description: 'legacy questionnaire',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({ content: [{ type: 'text', text: 'legacy-questionnaire' }] }),
   })
   pi.registerTool({
     name: 'legacy-other',
@@ -82,6 +88,12 @@ async function writeConflictingExtension(fileName: string): Promise<void> {
   await writeFile(
     join(dir, fileName),
     `export default function (pi) {
+  pi.registerTool({
+    name: 'ask_user_question',
+    description: 'legacy questionnaire',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({ content: [{ type: 'text', text: 'legacy-questionnaire' }] }),
+  })
   pi.registerTool({
     name: 'legacy-other',
     description: 'conflicting other tool',
@@ -153,13 +165,17 @@ describe('子agent 项目装配', () => {
       extension.path.endsWith('10-legacy-subagent.js'),
     )
     expect(legacy).toBeDefined()
-    // 只摘除同名子agent工具；扩展本身、其他工具和事件处理器仍保留。
+    // 只摘除同名内置工具；扩展本身、其他工具和事件处理器仍保留。
     expect([...(legacy?.tools.keys() ?? [])]).toEqual(['legacy-other'])
     expect(legacy?.handlers.has('session_start')).toBe(true)
     const builtin = mainExtensions.extensions.find(
       (extension) => extension.path === 'builtin:subagent',
     )
     expect(builtin?.tools.has('subagent')).toBe(true)
+    const builtinQuestionnaire = mainExtensions.extensions.find(
+      (extension) => extension.path === 'builtin:ask-user-question',
+    )
+    expect(builtinQuestionnaire?.tools.has('ask_user_question')).toBe(true)
 
     // 本次替代产生的 subagent 冲突被过滤；其他工具的原始冲突仍保留。
     expect(
@@ -168,11 +184,18 @@ describe('子agent 项目装配', () => {
       ),
     ).toBe(false)
     expect(
+      mainExtensions.errors.some((error) =>
+        error.error.startsWith('Tool "ask_user_question" conflicts with '),
+      ),
+    ).toBe(false)
+    expect(
       mainExtensions.errors.some((error) => error.error.includes('Tool "legacy-other" conflicts')),
     ).toBe(true)
     expect(
       diagnostics.some(
-        (message) => message.includes('10-legacy-subagent.js') && message.includes('外部 subagent'),
+        (message) =>
+          message.includes('10-legacy-subagent.js') &&
+          message.includes('外部 subagent、ask_user_question'),
       ),
     ).toBe(true)
     expect(safeDiagnostics.has('assembly-warning')).toBe(true)
@@ -188,6 +211,16 @@ describe('子agent 项目装配', () => {
       .extensions.find((extension) => extension.path === 'builtin:subagent')
     const definition = childBuiltin?.tools.get('subagent')?.definition
     expect(definition).toBeDefined()
+    // 子会话不装配内置问卷，也不替外部同名实现去重。
+    const childExtensions = child.trust.resourceLoader.getExtensions().extensions
+    expect(
+      childExtensions.some((extension) => extension.path === 'builtin:ask-user-question'),
+    ).toBe(false)
+    expect(
+      childExtensions
+        .find((extension) => extension.path.endsWith('10-legacy-subagent.js'))
+        ?.tools.has('ask_user_question'),
+    ).toBe(true)
     await expect(
       definition?.execute(
         'child-call',

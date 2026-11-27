@@ -321,16 +321,39 @@ describe('createHarnessHttpClient', () => {
     ).resolves.toBeUndefined()
   })
 
-  it('posts a host-ui response wrapped as { response }', async () => {
+  it('posts a host-ui response wrapped as { response } and maps 204 to accepted', async () => {
     const { fn, calls } = fakeFetch(() => new Response(null, { status: 204 }))
-    await createHarnessHttpClient({ fetchImpl: fn }).respondToHostUiRequest('t1', {
-      requestId: 'r1',
-      confirmed: true,
-    })
+    await expect(
+      createHarnessHttpClient({ fetchImpl: fn }).respondToHostUiRequest('t1', {
+        requestId: 'r1',
+        confirmed: true,
+      }),
+    ).resolves.toBe(true)
     expect(calls[0]).toMatchObject({
       url: '/api/pi/threads/t1/host-ui',
       method: 'POST',
       body: { response: { requestId: 'r1', confirmed: true } },
+    })
+  })
+
+  it('treats a questionnaire conflict as an HTTP error, not a success', async () => {
+    const { fn } = fakeFetch(
+      () =>
+        new Response(JSON.stringify({ error: 'questionnaire-conflict' }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        }),
+    )
+    const client = createHarnessHttpClient({ fetchImpl: fn })
+    await expect(
+      client.respondToHostUiRequest('t1', {
+        requestId: 'q1',
+        questionnaire: { status: 'declined' },
+      }),
+    ).rejects.toMatchObject({
+      name: 'HarnessHttpError',
+      status: 409,
+      code: 'questionnaire-conflict',
     })
   })
 

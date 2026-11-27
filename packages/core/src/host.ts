@@ -1048,7 +1048,8 @@ export async function createHarnessHost(options: HarnessHostOptions): Promise<Ha
     },
 
     async respondToHostUiRequest(threadId, response: HarnessHostUiResponse) {
-      live.respondToHostUiRequest(threadId, response)
+      // 接受布尔值用于区分问卷冲突（409）与普通请求的幂等忽略。
+      return live.respondToHostUiRequest(threadId, response)
     },
 
     async getHostInteractions(): Promise<HarnessHostInteractionSnapshot> {

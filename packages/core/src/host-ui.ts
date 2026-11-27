@@ -5,6 +5,8 @@
  * - 四类阻断式交互（confirm/select/input/editor）在 record 发布后进入本地
  *   pending 表；装配期（session_start）改由宿主级交互域承接，避免 record
  *   尚未发布时无法应答而挂死；
+ * - 问卷（questionnaire）只走线程本地登记，永不进入装配期通道，`toolCallId`
+ *   由提问工具显式给出，答复按原请求逐题校验；
  * - 请求在「被应答 / 被中止 / 超时 / dismissAll」时结算；结算先出表再通知；
  * - 重复应答/非法应答（select 值不在选项内、类型不匹配）被忽略，不交给扩展；
  * - select/input/editor 的 dismiss 返回 undefined；confirm 的 dismiss 返回 false；
@@ -13,7 +15,14 @@
  */
 
 import type { ExtensionUIContext } from '@earendil-works/pi-coding-agent'
-import type { HarnessHostUiRequest } from '@huan/protocol'
+import type {
+  HarnessHostUiBlockingRequest,
+  HarnessHostUiRequest,
+  HarnessHostUiResponse,
+  HarnessQuestion,
+  HarnessQuestionnaireReply,
+} from '@huan/protocol'
+import { validateQuestionnaireReply } from '@huan/protocol'
 
 /** 无头环境下不受支持的能力（TUI 组件/终端主题）。 */
 export class HarnessUnsupportedHostUiError extends Error {
@@ -56,7 +65,7 @@ export type HostUiBridgeDeps = {
    */
   startup?: {
     ask: (
-      request: HarnessHostUiRequest,
+      request: HarnessHostUiBlockingRequest,
       options?: { signal?: AbortSignal; timeout?: number },
     ) => Promise<{ confirmed?: boolean; value?: string; dismissed?: boolean }>
     dismissAll: () => void
@@ -69,35 +78,54 @@ export type HostUiBridge = {
   ui: ExtensionUIContext
   pending: () => HarnessHostUiRequest[]
   /** 应答请求；返回 false 表示请求不存在、已结算或应答不合法（幂等忽略）。 */
-  resolve: (response: {
-    requestId: string
-    confirmed?: boolean
-    value?: string
-    dismissed?: boolean
-  }) => boolean
+  resolve: (response: HarnessHostUiResponse) => boolean
   dismissAll: () => void
   /**
    * 装配期策略开关：true 时阻断请求进入宿主级交互域；false 时恢复线程通道，
    * 并清掉装配期遗留（handler 未 await 的请求不能重复出现在两个通道）。
    */
   setStartup: (startup: boolean) => void
+  /**
+   * 提问工具的专用线程请求。
+   *
+   * 与四种扩展请求的区别：只走线程本地登记（永不进入启动期），`toolCallId`
+   * 由工具显式给出，工具 signal 中止或 dismissAll 时以 undefined 结算，
+   * 调用方据此区分「未回答」与用户主动拒答。
+   */
+  askQuestionnaire: (
+    input: { title: string; questions: readonly HarnessQuestion[]; toolCallId: string },
+    opts?: { signal?: AbortSignal },
+  ) => Promise<HarnessQuestionnaireReply | undefined>
 }
 
 type NativeResponse = { confirmed?: boolean; value?: string; dismissed?: boolean }
 
 type PendingEntry = {
   request: HarnessHostUiRequest
-  settle: (response: NativeResponse) => void
+  settle: (response: HarnessHostUiResponse) => void
   dismiss: () => void
 }
 
 const valueOrUndefined = (response: { value?: string }): string | undefined => response.value
 
-/** 应答类型与请求匹配：非法 select 值不能被当作扩展答案。 */
-const matchesRequest = (request: HarnessHostUiRequest, response: NativeResponse): boolean => {
-  if (response.dismissed === true) return true
-  if (request.kind === 'confirm') return typeof response.confirmed === 'boolean'
-  if (typeof response.value !== 'string') return false
+/** 应答类型与请求匹配：非法 select 值/问卷答案不能被当作扩展答案。 */
+const matchesRequest = (
+  request: HarnessHostUiRequest,
+  response: HarnessHostUiResponse,
+): boolean => {
+  if (request.kind === 'questionnaire') {
+    // 问卷只接受按原请求校验通过的答复；dismissed/confirmed/value 一律拒绝。
+    return (
+      'questionnaire' in response &&
+      validateQuestionnaireReply(request.questions, response.questionnaire) === undefined
+    )
+  }
+  if ('questionnaire' in response) return false
+  if ('dismissed' in response) return response.dismissed === true
+  if (request.kind === 'confirm') {
+    return 'confirmed' in response && typeof response.confirmed === 'boolean'
+  }
+  if (!('value' in response) || typeof response.value !== 'string') return false
   if (request.kind === 'select') return request.options.includes(response.value)
   return true
 }
@@ -109,7 +137,7 @@ export function createHostUiBridge(deps: HostUiBridgeDeps): HostUiBridge {
   /** 运行期本地登记（装配期不走这里）。 */
   const registerLocal = <T>(
     request: HarnessHostUiRequest,
-    toNative: (response: NativeResponse) => T,
+    toNative: (response: HarnessHostUiResponse) => T,
     dismissValue: T,
     opts?: { signal?: AbortSignal; timeout?: number },
   ): Promise<T> =>
@@ -155,7 +183,7 @@ export function createHostUiBridge(deps: HostUiBridgeDeps): HostUiBridge {
    * dismissValue 为中止或超时时的兜底返回值。
    */
   const ask = <T>(
-    request: HarnessHostUiRequest,
+    request: HarnessHostUiBlockingRequest,
     toNative: (response: NativeResponse) => T,
     dismissValue: T,
     opts?: { signal?: AbortSignal; timeout?: number },
@@ -171,7 +199,12 @@ export function createHostUiBridge(deps: HostUiBridgeDeps): HostUiBridge {
       )
       return Promise.resolve(dismissValue)
     }
-    return registerLocal(request, toNative, dismissValue, opts)
+    return registerLocal(
+      request,
+      (response) => ('questionnaire' in response ? dismissValue : toNative(response)),
+      dismissValue,
+      opts,
+    )
   }
 
   /** 关联字段：toolCallId / timeoutMs 缺席时不写入，保持载荷干净。 */
@@ -186,7 +219,7 @@ export function createHostUiBridge(deps: HostUiBridgeDeps): HostUiBridge {
   return {
     ui: {
       confirm: (title, message, opts) => {
-        const request: HarnessHostUiRequest = {
+        const request: HarnessHostUiBlockingRequest = {
           id: deps.nextRequestId(),
           kind: 'confirm',
           title,
@@ -196,7 +229,7 @@ export function createHostUiBridge(deps: HostUiBridgeDeps): HostUiBridge {
         return ask(request, (r) => r.confirmed ?? false, false, opts)
       },
       select: (title, options, opts) => {
-        const request: HarnessHostUiRequest = {
+        const request: HarnessHostUiBlockingRequest = {
           id: deps.nextRequestId(),
           kind: 'select',
           title,
@@ -206,7 +239,7 @@ export function createHostUiBridge(deps: HostUiBridgeDeps): HostUiBridge {
         return ask(request, valueOrUndefined, undefined, opts)
       },
       input: (title, placeholder, opts) => {
-        const request: HarnessHostUiRequest = {
+        const request: HarnessHostUiBlockingRequest = {
           id: deps.nextRequestId(),
           kind: 'input',
           title,
@@ -217,7 +250,7 @@ export function createHostUiBridge(deps: HostUiBridgeDeps): HostUiBridge {
       },
       editor: (title, prefill) => {
         const toolCallId = deps.currentToolCallId()
-        const request: HarnessHostUiRequest = {
+        const request: HarnessHostUiBlockingRequest = {
           id: deps.nextRequestId(),
           kind: 'editor',
           title,
@@ -294,6 +327,22 @@ export function createHostUiBridge(deps: HostUiBridgeDeps): HostUiBridge {
       // 离开装配期：清掉遗留的装配请求，避免与线程通道重复出现。
       if (!value) deps.startup?.dismissAll()
       startup = value
+    },
+    askQuestionnaire: (input, opts) => {
+      const request: HarnessHostUiRequest = {
+        id: deps.nextRequestId(),
+        kind: 'questionnaire',
+        title: input.title,
+        questions: input.questions,
+        toolCallId: input.toolCallId,
+      }
+      // 专用本地登记：即使尚在装配期也不进入 startup，问卷只属于线程通道。
+      return registerLocal<HarnessQuestionnaireReply | undefined>(
+        request,
+        (response) => ('questionnaire' in response ? response.questionnaire : undefined),
+        undefined,
+        opts,
+      )
     },
   }
 }

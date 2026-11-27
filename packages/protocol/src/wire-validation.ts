@@ -38,6 +38,7 @@ import type {
   HarnessTreeLabelResult,
   HarnessTreeNavigateResult,
 } from './index.js'
+import { isHarnessQuestions } from './questionnaire.js'
 import { isRecord } from './wire.js'
 
 const isOptionalString = (value: unknown): boolean =>
@@ -250,6 +251,14 @@ export const isHostUiRequest = (value: unknown): value is HarnessHostUiRequest =
       return typeof value.title === 'string' && isOptionalString(value.placeholder)
     case 'editor':
       return typeof value.title === 'string' && isOptionalString(value.prefill)
+    case 'questionnaire':
+      // 问卷必须显式关联工具调用；题目按同一套纯校验（含去重与上限）验证。
+      return (
+        typeof value.title === 'string' &&
+        typeof value.toolCallId === 'string' &&
+        value.toolCallId.length > 0 &&
+        isHarnessQuestions(value.questions)
+      )
     default:
       return true
   }

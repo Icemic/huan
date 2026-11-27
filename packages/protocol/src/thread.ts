@@ -11,6 +11,7 @@ import type {
   HarnessAssistantMessageDelta,
   HarnessImageContent,
 } from './messages.js'
+import type { HarnessQuestion, HarnessQuestionnaireReply } from './questionnaire.js'
 import type { HarnessBashRun, HarnessCompactionPhase, HarnessRunMetrics } from './runtime.js'
 import type { HarnessThreadTreeOperation } from './tree.js'
 
@@ -228,11 +229,16 @@ export type HarnessCreateThreadInput = {
   thinkingLevel?: HarnessThinkingLevel
 }
 
-/** Host UI 请求种类。 */
+/**
+ * 启动期可用的 Host UI 请求种类。
+ *
+ * 只包含 Pi 扩展 UI 的四种原生阻断请求；问卷是 huan 自有工具通道，
+ * 刻意不进入启动期/宿主级交互域。
+ */
 export type HarnessHostUiRequestKind = 'confirm' | 'select' | 'input' | 'editor'
 
-/** Host UI 请求（阻断式交互；toolCallId 表示由工具调用关联）。 */
-export type HarnessHostUiRequest =
+/** 普通 Host UI 请求（阻断式交互；toolCallId 表示由工具调用关联）。 */
+export type HarnessHostUiBlockingRequest =
   | {
       id: string
       kind: 'confirm'
@@ -266,11 +272,29 @@ export type HarnessHostUiRequest =
       timeoutMs?: number
     }
 
+/**
+ * 问卷请求（仅主会话内工具可用）。
+ *
+ * `toolCallId` 必须由发起提问的工具显式提供，宿主与浏览器都不猜测；
+ * 请求进入线程通道后与普通请求一样存在于快照，重连后仍可见。
+ */
+export type HarnessQuestionnaireRequest = {
+  id: string
+  kind: 'questionnaire'
+  title: string
+  questions: readonly HarnessQuestion[]
+  toolCallId: string
+}
+
+/** Host UI 请求：四种扩展请求 + 问卷。 */
+export type HarnessHostUiRequest = HarnessHostUiBlockingRequest | HarnessQuestionnaireRequest
+
 /** Host UI 响应。 */
 export type HarnessHostUiResponse =
   | { requestId: string; confirmed: boolean }
   | { requestId: string; value: string }
   | { requestId: string; dismissed: true }
+  | { requestId: string; questionnaire: HarnessQuestionnaireReply }
 
 /** 运行期扩展通知（有界列表；按 id 去重）。 */
 export type HarnessHostUiNotification = {

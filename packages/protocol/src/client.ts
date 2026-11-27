@@ -306,8 +306,11 @@ export interface HarnessSessionClient {
   unarchiveThread(threadId: string): Promise<void>
   /** 完成时该线程已不存在（包括原本就不存在的情况）。 */
   deleteThread(threadId: string): Promise<void>
-  /** 应答阻断式扩展 UI 请求（审批/权限界面）。 */
-  respondToHostUiRequest(threadId: string, response: HarnessHostUiResponse): Promise<void>
+  /**
+   * 应答阻断式扩展 UI 请求（审批/权限界面）或问卷。
+   * 返回是否被接受：普通请求未接受按幂等忽略，问卷冲突用于 409。
+   */
+  respondToHostUiRequest(threadId: string, response: HarnessHostUiResponse): Promise<boolean>
   /** 消费会话级 Host UI 指令（编辑器文本/命令目标）；成功后从快照移除。 */
   consumeHostUiDirective(
     threadId: string,

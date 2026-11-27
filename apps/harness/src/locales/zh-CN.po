@@ -30,7 +30,7 @@ msgstr "JSON 原文"
 msgid "JSON 解析错误"
 msgstr "JSON 解析错误"
 
-#: src/components/session-actions-menu.tsx:206
+#: src/components/session-actions-menu.tsx:207
 #: src/components/settings-dialog.tsx:52
 #: src/components/settings-dialog.tsx:257
 #: src/components/workspace-manager.tsx:470
@@ -82,6 +82,10 @@ msgstr "上传文件"
 #: src/components/session-tree-dialog.tsx:274
 msgid "不会自动发送；可复制或恢复到输入框。"
 msgstr "不会自动发送；可复制或恢复到输入框。"
+
+#: src/components/questionnaire-card.tsx:349
+msgid "不回答"
+msgstr "不回答"
 
 #: src/components/chat/tool-attachments.tsx:51
 msgid "不完整"
@@ -167,7 +171,7 @@ msgstr "会话文件"
 msgid "会话暂时不可用"
 msgstr "会话暂时不可用"
 
-#: src/components/session-actions-menu.tsx:215
+#: src/components/session-actions-menu.tsx:216
 #: src/components/session-tree-dialog.tsx:443
 #: src/components/session-tree-dialog.tsx:448
 msgid "会话树"
@@ -258,7 +262,7 @@ msgid "停用"
 msgstr "停用"
 
 #: src/components/pi-host-interactions.tsx:85
-#: src/components/pi-thread-host-ui.tsx:109
+#: src/components/pi-thread-host-ui.tsx:111
 #: src/components/subagent-task-dialog.tsx:163
 msgid "允许"
 msgstr "允许"
@@ -287,7 +291,7 @@ msgstr "先建立或打开会话，才能执行 Shell。"
 msgid "克隆为独立会话"
 msgstr "克隆为独立会话"
 
-#: src/components/session-actions-menu.tsx:224
+#: src/components/session-actions-menu.tsx:225
 msgid "克隆到新会话"
 msgstr "克隆到新会话"
 
@@ -322,7 +326,7 @@ msgstr "共 {0} 条"
 msgid "关闭"
 msgstr "关闭"
 
-#: src/components/pi-thread-host-ui.tsx:250
+#: src/components/pi-thread-host-ui.tsx:256
 msgid "关闭提示"
 msgstr "关闭提示"
 
@@ -389,7 +393,7 @@ msgid "创建独立分支"
 msgstr "创建独立分支"
 
 #: src/components/pi-mcp-panel.tsx:1188
-#: src/components/session-actions-menu.tsx:258
+#: src/components/session-actions-menu.tsx:259
 msgid "删除"
 msgstr "删除"
 
@@ -429,7 +433,7 @@ msgstr "刷新项目资源"
 msgid "加入"
 msgstr "加入"
 
-#: src/components/session-actions-menu.tsx:271
+#: src/components/session-actions-menu.tsx:272
 #: src/components/session-dialogs.tsx:287
 #: src/components/session-dialogs.tsx:396
 msgid "加入工作区"
@@ -508,7 +512,7 @@ msgstr "取回全部"
 #: src/components/pi-host-interactions.tsx:108
 #: src/components/pi-mcp-panel.tsx:901
 #: src/components/pi-mcp-panel.tsx:1176
-#: src/components/pi-thread-host-ui.tsx:132
+#: src/components/pi-thread-host-ui.tsx:134
 #: src/components/session-dialogs.tsx:355
 #: src/components/session-dialogs.tsx:448
 #: src/components/session-fork-dialog.tsx:113
@@ -536,7 +540,7 @@ msgstr "取消压缩"
 msgid "取消失败："
 msgstr "取消失败："
 
-#: src/components/session-actions-menu.tsx:250
+#: src/components/session-actions-menu.tsx:251
 #: src/components/session-dialogs.tsx:283
 msgid "取消归档"
 msgstr "取消归档"
@@ -588,7 +592,7 @@ msgstr "同 ID 内容不同"
 msgid "名称"
 msgstr "名称"
 
-#: src/components/pi-thread-host-ui.tsx:394
+#: src/components/pi-thread-host-ui.tsx:400
 msgid "后台扩展请求修改输入框"
 msgstr "后台扩展请求修改输入框"
 
@@ -629,7 +633,7 @@ msgstr "回到底部"
 msgid "在下方输入内容，继续这个会话。"
 msgstr "在下方输入内容，继续这个会话。"
 
-#: src/components/pi-thread-host-ui.tsx:288
+#: src/components/pi-thread-host-ui.tsx:294
 msgid "填入输入框"
 msgstr "填入输入框"
 
@@ -822,7 +826,7 @@ msgstr "工具与资源"
 msgid "工具仍在运行，以下为部分输出。"
 msgstr "工具仍在运行，以下为部分输出。"
 
-#: src/components/pi-thread-host-ui.tsx:59
+#: src/components/pi-thread-host-ui.tsx:61
 msgid "工具关联："
 msgstr "工具关联："
 
@@ -862,7 +866,7 @@ msgstr "已取回队列，但输入框已有新内容"
 msgid "已取消"
 msgstr "已取消"
 
-#: src/components/pi-thread-host-ui.tsx:370
+#: src/components/pi-thread-host-ui.tsx:376
 msgid "已填入输入框。"
 msgstr "已填入输入框。"
 
@@ -912,7 +916,7 @@ msgstr "常用编辑"
 msgid "常用项"
 msgstr "常用项"
 
-#: src/components/pi-thread-host-ui.tsx:408
+#: src/components/pi-thread-host-ui.tsx:414
 msgid "应用"
 msgstr "应用"
 
@@ -937,7 +941,7 @@ msgstr "开始新会话"
 msgid "引导"
 msgstr "引导"
 
-#: src/components/session-actions-menu.tsx:250
+#: src/components/session-actions-menu.tsx:251
 #: src/components/session-dialogs.tsx:175
 #: src/components/session-dialogs.tsx:283
 msgid "归档"
@@ -1015,7 +1019,7 @@ msgid "待应用"
 msgstr "待应用"
 
 #: src/components/pi-host-interactions.tsx:169
-#: src/components/pi-thread-host-ui.tsx:411
+#: src/components/pi-thread-host-ui.tsx:417
 msgid "忽略"
 msgstr "忽略"
 
@@ -1031,7 +1035,7 @@ msgstr "思考完成"
 msgid "思考强度"
 msgstr "思考强度"
 
-#: src/components/pi-thread-host-ui.tsx:232
+#: src/components/pi-thread-host-ui.tsx:238
 msgid "思考折叠标签："
 msgstr "思考折叠标签："
 
@@ -1040,15 +1044,15 @@ msgstr "思考折叠标签："
 msgid "总计 {0}"
 msgstr "总计 {0}"
 
-#: src/components/pi-thread-host-ui.tsx:378
+#: src/components/pi-thread-host-ui.tsx:384
 msgid "恢复原内容"
 msgstr "恢复原内容"
 
-#: src/components/pi-thread-host-ui.tsx:247
+#: src/components/pi-thread-host-ui.tsx:253
 msgid "打开"
 msgstr "打开"
 
-#: src/components/pi-thread-host-ui.tsx:269
+#: src/components/pi-thread-host-ui.tsx:275
 msgid "打开会话"
 msgstr "打开会话"
 
@@ -1089,7 +1093,7 @@ msgstr "执行"
 msgid "扩展临时注册不写入配置文件。"
 msgstr "扩展临时注册不写入配置文件。"
 
-#: src/components/pi-thread-host-ui.tsx:221
+#: src/components/pi-thread-host-ui.tsx:227
 msgid "扩展标题："
 msgstr "扩展标题："
 
@@ -1097,7 +1101,7 @@ msgstr "扩展标题："
 msgid "扩展消息"
 msgstr "扩展消息"
 
-#: src/components/pi-thread-host-ui.tsx:392
+#: src/components/pi-thread-host-ui.tsx:398
 msgid "扩展请求修改输入框"
 msgstr "扩展请求修改输入框"
 
@@ -1106,7 +1110,7 @@ msgid "找不到此服务商：{focusedProvider}，请重新选择。"
 msgstr "找不到此服务商：{focusedProvider}，请重新选择。"
 
 #: src/components/pi-host-interactions.tsx:93
-#: src/components/pi-thread-host-ui.tsx:117
+#: src/components/pi-thread-host-ui.tsx:119
 #: src/components/subagent-task-dialog.tsx:171
 msgid "拒绝"
 msgstr "拒绝"
@@ -1121,7 +1125,8 @@ msgstr "授权链接不是 http(s)，已拒绝显示。"
 
 #: src/components/pi-host-interactions.tsx:99
 #: src/components/pi-provider-auth.tsx:177
-#: src/components/pi-thread-host-ui.tsx:123
+#: src/components/pi-thread-host-ui.tsx:125
+#: src/components/questionnaire-card.tsx:340
 #: src/components/subagent-task-dialog.tsx:177
 msgid "提交"
 msgstr "提交"
@@ -1258,11 +1263,11 @@ msgstr "替换前 · {0}"
 msgid "替换后 · {0}"
 msgstr "替换后 · {0}"
 
-#: src/components/pi-thread-host-ui.tsx:279
+#: src/components/pi-thread-host-ui.tsx:285
 msgid "有待填入的内容。"
 msgstr "有待填入的内容。"
 
-#: src/components/pi-thread-host-ui.tsx:260
+#: src/components/pi-thread-host-ui.tsx:266
 msgid "有待打开的会话。"
 msgstr "有待打开的会话。"
 
@@ -1706,6 +1711,11 @@ msgstr "立即压缩上下文"
 msgid "等待"
 msgstr "等待"
 
+#. placeholder {0}: requests.length
+#: src/components/pi-thread-host-ui.tsx:162
+msgid "等待交互（{0}）"
+msgstr "等待交互（{0}）"
+
 #: src/components/subagent-task-card.tsx:190
 msgid "等待任务输出…"
 msgstr "等待任务输出…"
@@ -1719,11 +1729,6 @@ msgstr "等待你的答复"
 #: src/components/subagent-task-dialog.tsx:368
 msgid "等待子任务交互（{0}）"
 msgstr "等待子任务交互（{0}）"
-
-#. placeholder {0}: requests.length
-#: src/components/pi-thread-host-ui.tsx:160
-msgid "等待扩展交互（{0}）"
-msgstr "等待扩展交互（{0}）"
 
 #: src/components/composer-context-usage.tsx:288
 msgid "等待用量"
@@ -1745,8 +1750,8 @@ msgstr "管理模型服务商的登录凭据。"
 msgid "管理认证"
 msgstr "管理认证"
 
-#: src/components/session-actions-menu.tsx:165
-#: src/components/session-actions-menu.tsx:283
+#: src/components/session-actions-menu.tsx:167
+#: src/components/session-actions-menu.tsx:284
 msgid "管理项目"
 msgstr "管理项目"
 
@@ -1874,7 +1879,7 @@ msgstr "该服务器没有可交互认证信息。"
 msgid "该项目包含需要信任的本地资源。允许后项目扩展会以你的用户权限运行；拒绝仍可对话，但不会加载项目资源。"
 msgstr "该项目包含需要信任的本地资源。允许后项目扩展会以你的用户权限运行；拒绝仍可对话，但不会加载项目资源。"
 
-#: src/components/session-actions-menu.tsx:233
+#: src/components/session-actions-menu.tsx:234
 msgid "详情"
 msgstr "详情"
 
@@ -1899,7 +1904,7 @@ msgstr "读取子任务摘要与只读会话…"
 msgid "读取累计统计失败：{0}"
 msgstr "读取累计统计失败：{0}"
 
-#: src/components/session-actions-menu.tsx:197
+#: src/components/session-actions-menu.tsx:198
 msgid "资源"
 msgstr "资源"
 
@@ -2015,8 +2020,8 @@ msgid "运行中暂不可压缩"
 msgstr "运行中暂不可压缩"
 
 #: src/components/runtime-operations.tsx:157
-#: src/components/session-actions-menu.tsx:154
-#: src/components/session-actions-menu.tsx:188
+#: src/components/session-actions-menu.tsx:156
+#: src/components/session-actions-menu.tsx:189
 msgid "运行操作"
 msgstr "运行操作"
 
@@ -2094,7 +2099,7 @@ msgstr "配置预览"
 msgid "重新查询"
 msgstr "重新查询"
 
-#: src/components/session-actions-menu.tsx:242
+#: src/components/session-actions-menu.tsx:243
 msgid "重新生成标题"
 msgstr "重新生成标题"
 

@@ -17,7 +17,7 @@ import type {
   HarnessHostInteractionRequest,
   HarnessHostInteractionScope,
   HarnessHostInteractionSnapshot,
-  HarnessHostUiRequest,
+  HarnessHostUiBlockingRequest,
   HarnessHostUiResponse,
 } from '@huan/protocol'
 import { hostInteractionScopeKey } from '@huan/protocol'
@@ -37,7 +37,7 @@ export type HostInteractionAskOptions = {
 export type HostInteractions = {
   /** 注册阻断请求；signal 已中止或宿主已销毁时立即以 dismissed 结算。 */
   ask: (
-    request: HarnessHostUiRequest,
+    request: HarnessHostUiBlockingRequest,
     scope: HarnessHostInteractionScope,
     options?: HostInteractionAskOptions,
   ) => Promise<HostInteractionAnswer>
@@ -71,7 +71,7 @@ const scopeHas = (request: HarnessHostInteractionRequest, scopeKey: string): boo
 
 /** 把桥的请求映射为宿主请求（只保留协议字段）。 */
 function interactionRequestOf(
-  request: HarnessHostUiRequest,
+  request: HarnessHostUiBlockingRequest,
   scope: HarnessHostInteractionScope,
 ): HarnessHostInteractionRequest {
   return {
@@ -91,11 +91,13 @@ function interactionRequestOf(
   }
 }
 
-/** 应答是否与请求类型匹配（非法 select 值不能交给扩展）。 */
+/** 应答是否与请求类型匹配（非法 select 值/问卷答复不能交给扩展）。 */
 function answerMatchesRequest(
   request: HarnessHostInteractionRequest,
   response: HarnessHostUiResponse,
 ): boolean {
+  // 启动期通道只服务四种扩展请求；问卷答复在这里一律拒绝。
+  if ('questionnaire' in response) return false
   if ('dismissed' in response) return response.dismissed === true
   if (request.kind === 'confirm') {
     return 'confirmed' in response && typeof response.confirmed === 'boolean'
@@ -206,7 +208,8 @@ export function createHostInteractions(): HostInteractions {
       if ('confirmed' in response) {
         return settleEntry(response.requestId, { confirmed: response.confirmed })
       }
-      return settleEntry(response.requestId, { value: response.value })
+      if ('value' in response) return settleEntry(response.requestId, { value: response.value })
+      return false
     },
 
     snapshot,

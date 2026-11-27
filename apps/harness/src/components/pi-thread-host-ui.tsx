@@ -3,13 +3,15 @@
  * 游离/工具关联的阻断请求。
  *
  * 状态全部来自选中会话的权威快照；答案草稿在 host feature Zustand，编辑器
- * 应用/恢复在 sessions feature。请求保持原始四种类型，不转成 approval。
+ * 应用/恢复在 sessions feature。扩展请求保持原始四种类型，不转成 approval；
+ * 问卷（ask_user_question）按 kind 分流到专用卡片，仍位于输入区上方。
  */
 
-import type { HarnessHostUiRequest, HarnessHostUiWidgetPlacement } from '@huan/protocol'
+import type { HarnessHostUiBlockingRequest, HarnessHostUiWidgetPlacement } from '@huan/protocol'
 import { draftIdOf, useServiceStore, useWindowStore } from '@huan/react'
 import { Trans } from '@lingui/react/macro'
 import { useEffect, useMemo } from 'react'
+import { QuestionnaireCard } from '@/components/questionnaire-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -29,7 +31,7 @@ function ThreadRequestCard({
   request,
 }: {
   threadId: string
-  request: HarnessHostUiRequest
+  request: HarnessHostUiBlockingRequest
 }) {
   const key = `${threadId}:${request.id}`
   const draft = useHostStore((state) => state.threadAnswers[key])
@@ -157,12 +159,16 @@ export function PiHostUiRequests() {
   return (
     <div data-slot="huan-host-ui-requests" className="border-b px-3 py-2">
       <div className="mb-1 text-xs font-medium">
-        <Trans>等待扩展交互（{requests.length}）</Trans>
+        <Trans>等待交互（{requests.length}）</Trans>
       </div>
       <div className="grid gap-2">
-        {requests.map((request) => (
-          <ThreadRequestCard key={request.id} threadId={threadId} request={request} />
-        ))}
+        {requests.map((request) =>
+          request.kind === 'questionnaire' ? (
+            <QuestionnaireCard key={request.id} threadId={threadId} request={request} />
+          ) : (
+            <ThreadRequestCard key={request.id} threadId={threadId} request={request} />
+          ),
+        )}
       </div>
     </div>
   )
