@@ -35,8 +35,9 @@ import type {
   HarnessThreadHostUi,
   HarnessThreadMetadata,
   HarnessThreadSnapshot,
+  HarnessTodoState,
 } from '@huan/protocol'
-import { harnessQueueItemId } from '@huan/protocol'
+import { HARNESS_TODO_ENTRY_TYPE, harnessQueueItemId, isHarnessTodoState } from '@huan/protocol'
 
 /** 运行状态（由元数据 status 派生，不单独存储）。 */
 export type HarnessRunStatus = 'idle' | 'running' | 'failed'
@@ -76,6 +77,8 @@ export interface HarnessThreadSession {
   compaction: HarnessCompactionPhase | undefined
   /** 用户 Shell 的实时/刚完成状态；持久化为历史消息后由快照清除。 */
   bash: HarnessBashRun | undefined
+  /** 当前分支的会话 Todo 清单；只有快照与同类型自定义条目会更新它。 */
+  todo: HarnessTodoState | undefined
   /** 待处理的阻断式 Host UI 请求。 */
   hostUiRequests: readonly HarnessHostUiRequest[]
   /** 扩展报告的状态/通知/widget/标题/编辑器指令（快照权威）。 */
@@ -102,6 +105,7 @@ export const createHarnessThreadSession = (): HarnessThreadSession => ({
   toolExecutions: {},
   compaction: undefined,
   bash: undefined,
+  todo: undefined,
   hostUiRequests: [],
   hostUi: undefined,
   readiness: undefined,
@@ -188,6 +192,8 @@ const applySnapshot = (
     ),
     compaction: snapshot.compaction,
     bash: snapshot.bash,
+    // 完整快照携带权威清单；缺省表示没有清单。
+    todo: snapshot.todo,
     hostUiRequests: snapshot.hostUiRequests ?? [],
     hostUi: snapshot.hostUi,
     readiness: snapshot.readiness,
@@ -660,7 +666,19 @@ export const reduceHarnessThreadState = (
         stampSession({ ...state.session, lastError: event.error }, event.seq),
       )
 
-    case 'entry_appended':
+    case 'entry_appended': {
+      // 只采纳与 todo 匹配且通过守卫的自定义条目；其他条目仅推进 seq。
+      const entry = event.entry
+      if (
+        entry.type === 'custom' &&
+        entry.customType === HARNESS_TODO_ENTRY_TYPE &&
+        isHarnessTodoState(entry.data)
+      ) {
+        return withSession(state, stampSession({ ...state.session, todo: entry.data }, event.seq))
+      }
+      return withSession(state, stampSession(state.session, event.seq))
+    }
+
     case 'turn_start':
     case 'turn_end':
       return withSession(state, stampSession(state.session, event.seq))

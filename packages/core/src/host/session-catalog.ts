@@ -25,6 +25,7 @@ import { latestRunMetricsFromBranch } from '../run-metrics.js'
 import { defaultSessionsRoot, isPathWithinScope, type ResolvedSessionDir } from '../session-dir.js'
 import { aggregateSessionStats } from '../session-stats.js'
 import { applyStoredSessionLeaf, buildSessionTree, sessionTreeRevision } from '../session-tree.js'
+import { todoStateFromBranch } from '../todo-tool.js'
 import type { WorkspaceStore } from '../workspace-store.js'
 import type { SharedModelRuntime } from './model-service.js'
 import type { SessionEvents } from './session-events.js'
@@ -379,6 +380,8 @@ export class SessionCatalog {
         cold.context.messages as HarnessAgentMessage[],
       ) ?? []
     const history = messageHistoryOf(cold.sessionManager, cold.context.messages, entryIds)
+    // 冷读与热快照同口径：只读目标分支的原始条目，空清单不写字段。
+    const todo = todoStateFromBranch(cold.branch)
     return jsonSafeSnapshot({
       metadata: cold.metadata,
       messages: cold.context.messages as HarnessAgentMessage[],
@@ -386,6 +389,7 @@ export class SessionCatalog {
       ...(history ? { messageHistory: history } : {}),
       ...(toolExecutions.length ? { toolExecutions } : {}),
       ...(compaction ? { compaction } : {}),
+      ...(todo.tasks.length ? { todo } : {}),
       readiness: getModelReadiness(
         this.deps.modelRuntime,
         cold.context.model

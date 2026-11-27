@@ -41,6 +41,7 @@ import {
   type SubagentProjectConfirmation,
   type SubagentTaskRunner,
 } from '../subagent-tool.js'
+import { createTodoToolExtension } from '../todo-tool.js'
 import { pathKey, type WorkspaceSnapshot } from '../workspace-path.js'
 import type { WorkspaceStoreWorkspace } from '../workspace-store.js'
 import { createWorkspaceToolsExtension } from '../workspace-tools.js'
@@ -58,9 +59,12 @@ import type { SubagentPrepareOptions } from './subagent-sessions.js'
 const BUILTIN_SUBAGENT_PATH = 'builtin:subagent'
 /** 内置提问工具的资源名；仅主会话装配，子会话不提供问卷。 */
 const BUILTIN_QUESTIONNAIRE_PATH = 'builtin:ask-user-question'
+/** 内置 todo 工具的资源名；仅主会话装配。 */
+const BUILTIN_TODO_PATH = 'builtin:todo'
 /** 由内置实现固定替换的外部同名工具名。 */
 const SUBAGENT_TOOL_NAME = 'subagent'
 const QUESTIONNAIRE_TOOL_NAME = 'ask_user_question'
+const TODO_TOOL_NAME = 'todo'
 
 /** 装配依赖：只包含实际使用的路径、共享模型与读能力。 */
 export type ProjectAssemblyDeps = {
@@ -341,13 +345,13 @@ export class ProjectAssembly {
                 appendSystemPromptOverride: (base: string[]) => [...base, ...appendSystemPrompt],
               }
             : {}),
-          // 外部同名 subagent / ask_user_question 工具由下方 extensionsOverride
-          // 从加载结果中移除；内置扩展保留给直接工具调用，子会话则由
-          // isSubagentSession 拒绝嵌套，且不装配内置问卷。
+          // 外部同名 subagent / ask_user_question / todo 工具由下方
+          // extensionsOverride 从加载结果中移除；内置扩展保留给直接工具调用，
+          // 子会话则由 isSubagentSession 拒绝嵌套，且不装配问卷与 todo。
           extensionsOverride: (base) =>
             this.removeExternalBuiltinTools(base, cwd, {
-              // 问卷只属于主会话：子会话不装配内置问卷，也不替外部实现去重。
-              removeQuestionnaire: !subagentSession,
+              // 问卷与 todo 只属于主会话：子会话不装配内置实现，也不替外部同名去重。
+              mainSession: !subagentSession,
             }),
           extensionFactories: [
             createInputGuardExtension(() => guard.record),
@@ -370,13 +374,15 @@ export class ProjectAssembly {
               runner: this.deps.subagents,
               confirmProject: (input) => this.confirmSubagentProject(input),
             }),
-            // 提问工具只在主会话装配；record 发布后通过 guard 读取同一个宿主桥。
+            // 提问与 todo 工具只在主会话装配：问卷在 record 发布后经 guard 读取
+            // 同一个宿主桥，todo 只写当前会话分支的自定义条目。
             ...(subagentSession
               ? []
               : [
                   createAskUserQuestionToolExtension({
                     getRecord: () => guard.record,
                   }),
+                  createTodoToolExtension(),
                 ]),
             // codemode / tool_search / mcp 按 CLI 的 named builtin + replaceable
             // 约定装配；MCP 只注入 huan 的无界面集成工厂，不注入官方实现。
@@ -463,30 +469,37 @@ export class ProjectAssembly {
   }
 
   /**
-   * D5：外部扩展的 subagent / ask_user_question 工具固定由内置 SDK 实现替代。
+   * D5：外部扩展的 subagent / ask_user_question / todo 工具固定由内置 SDK 实现替代。
    *
    * 只摘除非内置扩展 tools Map 中的同名条目，扩展本身、其他工具、命令与事件
    * 处理器保持原样；SDK 在 override 之前已经生成了同名工具冲突诊断，这里仅
    * 过滤本次替代产生的冲突，其他原始错误继续保留。
    *
-   * 问卷工具只在主会话装配，因此 `removeQuestionnaire` 仅在主会话为 true：
-   * 子会话不替外部同名实现去重，避免越权改变子会话工具集合。
+   * 问卷与 todo 只在主会话装配，因此外部同名实现只在 `mainSession` 时摘除：
+   * 子会话不装配这两个内置实现，也不替外部同名去重，避免越权改变子会话工具集合。
    */
   private removeExternalBuiltinTools(
     base: LoadExtensionsResult,
     cwd: string,
-    options: { removeQuestionnaire: boolean },
+    options: { mainSession: boolean },
   ): LoadExtensionsResult {
-    const toolNames = [
-      SUBAGENT_TOOL_NAME,
-      ...(options.removeQuestionnaire ? [QUESTIONNAIRE_TOOL_NAME] : []),
-    ]
-    const builtinPaths = new Map([
+    // 内置实际装配的工具表；未装配（子会话）时不能摘除外部同名实现。
+    const assembled: readonly (readonly [string, string])[] = [
       [SUBAGENT_TOOL_NAME, BUILTIN_SUBAGENT_PATH],
-      ...(options.removeQuestionnaire
-        ? [[QUESTIONNAIRE_TOOL_NAME, BUILTIN_QUESTIONNAIRE_PATH] as const]
+      ...(options.mainSession
+        ? ([
+            [QUESTIONNAIRE_TOOL_NAME, BUILTIN_QUESTIONNAIRE_PATH],
+            [TODO_TOOL_NAME, BUILTIN_TODO_PATH],
+          ] as const)
         : []),
-    ])
+    ]
+    // 尊重 SDK 的内置扩展开关：只有实际注册了该工具的内置实现才能替换同名项。
+    const builtinPaths = new Map(
+      assembled.filter(([name, path]) =>
+        base.extensions.some((extension) => extension.path === path && extension.tools.has(name)),
+      ),
+    )
+    const toolNames = [...builtinPaths.keys()]
     const builtinPathSet = new Set(builtinPaths.values())
     const replacedPaths = new Set<string>()
     const replacedByPath = new Map<string, string[]>()

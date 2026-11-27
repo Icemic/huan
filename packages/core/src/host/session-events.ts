@@ -42,6 +42,7 @@ import {
   runMetricsFromBranch,
 } from '../run-metrics.js'
 import { sessionTreeRevision } from '../session-tree.js'
+import { todoStateFromBranch } from '../todo-tool.js'
 import type { WorkspaceStore } from '../workspace-store.js'
 import { jsonSafeEventBody, jsonSafeSnapshot } from './json-safe.js'
 import type { SharedModelRuntime } from './model-service.js'
@@ -647,6 +648,8 @@ export class SessionEvents {
     const messages = isolateMessages(record.session.messages)
     const entryIds = messageEntryIds(record.sessionManager, record.session.messages)
     const history = messageHistoryOf(record.sessionManager, record.session.messages, entryIds)
+    // todo 只投影活动分支（未压缩的原始条目路径）；空清单等于没有清单。
+    const todo = todoStateFromBranch(record.sessionManager.getBranch())
     return jsonSafeSnapshot({
       metadata: this.metadataOf(record),
       messages,
@@ -655,6 +658,7 @@ export class SessionEvents {
       ...(toolExecutions.length ? { toolExecutions } : {}),
       ...(record.bash ? { bash: bashViewOf(record.bash) } : {}),
       compaction: compactionPhaseOf(record, entryIds),
+      ...(todo.tasks.length ? { todo } : {}),
       readiness: getModelReadiness(
         this.deps.modelRuntime,
         record.session.model

@@ -20,7 +20,7 @@
  * 宿主与 UI 之间的所有可序列化契约都随此版本演进；破坏性形状变更时递增，
  * 增量可选字段不递增（消费方对未知字段宽容）。
  */
-export const HARNESS_PROTOCOL_VERSION = 22 as const
+export const HARNESS_PROTOCOL_VERSION = 23 as const
 
 export type {
   HarnessSubagentClient,
@@ -310,6 +310,18 @@ export type {
   HarnessToolExecutionSnapshot,
   HarnessUnknownClientEventBody,
 } from './thread.js'
+export type {
+  HarnessTodoItem,
+  HarnessTodoState,
+  HarnessTodoStatus,
+} from './todo.js'
+export {
+  HARNESS_TODO_ENTRY_TYPE,
+  HARNESS_TODO_LIMITS,
+  isHarnessTodoItem,
+  isHarnessTodoState,
+  isHarnessTodoStatus,
+} from './todo.js'
 export type {
   HarnessThreadTree,
   HarnessThreadTreeNode,

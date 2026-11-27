@@ -33,11 +33,13 @@ import { ChatMessage } from './chat-message'
 import { CompactionStatusRow, type CompactionSummaryView } from './compaction-status'
 import { ChatComposer } from './composer'
 import { markdownOfAssistantTurn } from './message-format'
+import { TodoProgress } from './todo-progress'
 import { useMessageViews } from './use-message-views'
 import { useStickToBottom } from './use-stick-to-bottom'
 
 const MemoChatComposer = memo(ChatComposer)
 const MemoHostUiRequests = memo(PiHostUiRequests)
+const MemoTodoProgress = memo(TodoProgress)
 
 function HistorySkeleton() {
   return (
@@ -304,6 +306,8 @@ export function ChatView() {
       >
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-1">
           <MemoHostUiRequests />
+          {/* Todo 只读进度排在问卷之后、输入框之前；无清单时自行隐藏。 */}
+          {threadId ? <MemoTodoProgress threadId={threadId} /> : null}
           <MemoChatComposer />
         </div>
       </div>

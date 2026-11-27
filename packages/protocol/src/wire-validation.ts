@@ -39,6 +39,7 @@ import type {
   HarnessTreeNavigateResult,
 } from './index.js'
 import { isHarnessQuestions } from './questionnaire.js'
+import { isHarnessTodoState } from './todo.js'
 import { isRecord } from './wire.js'
 
 const isOptionalString = (value: unknown): boolean =>
@@ -1002,7 +1003,8 @@ export const isThreadSnapshot = (value: unknown): value is HarnessThreadSnapshot
       (!Array.isArray(value.hostUiRequests) || !value.hostUiRequests.every(isHostUiRequest))) ||
     (value.hostUi !== undefined && !isThreadHostUi(value.hostUi)) ||
     (value.bash !== undefined && !isBashRun(value.bash)) ||
-    (value.compaction !== undefined && !isCompactionPhase(value.compaction))
+    (value.compaction !== undefined && !isCompactionPhase(value.compaction)) ||
+    (value.todo !== undefined && !isHarnessTodoState(value.todo))
   ) {
     return false
   }

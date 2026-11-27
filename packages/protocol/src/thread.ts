@@ -13,6 +13,7 @@ import type {
 } from './messages.js'
 import type { HarnessQuestion, HarnessQuestionnaireReply } from './questionnaire.js'
 import type { HarnessBashRun, HarnessCompactionPhase, HarnessRunMetrics } from './runtime.js'
+import type { HarnessTodoState } from './todo.js'
 import type { HarnessThreadTreeOperation } from './tree.js'
 
 /** 上下文用量。 */
@@ -535,6 +536,8 @@ export type HarnessThreadSnapshot = {
   bash?: HarnessBashRun
   /** 压缩运行态（进行中/最近结局、操作标识与展示锚点）。 */
   compaction?: HarnessCompactionPhase
+  /** 当前分支的会话 Todo 清单；缺省表示没有清单。 */
+  todo?: HarnessTodoState
   readiness?: HarnessRuntimeReadiness
   /** 快照反映的每线程序号；HTTP 冷读可缺席。 */
   seq?: number

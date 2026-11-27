@@ -724,6 +724,66 @@ describe('thread-state（元数据与运行数据分离的纯归约）', () => {
     expect(after.session.messages).toEqual(before.session.messages)
   })
 
+  it('只采纳匹配类型的 Todo 增量；非法数据与其他条目只推进序号', () => {
+    const todo = {
+      version: 1 as const,
+      nextId: 3,
+      tasks: [
+        { id: 1, subject: 'A', status: 'completed' as const },
+        { id: 2, subject: 'B', activeForm: '正在 B', status: 'in_progress' as const },
+      ],
+    }
+    const entryOf = (customType: string, data: unknown) => ({
+      type: 'custom' as const,
+      id: 'entry-todo',
+      parentId: null,
+      timestamp: '2026-11-28T00:00:00.000Z',
+      customType,
+      data,
+    })
+    let state = apply(
+      createHarnessThreadReduction('t1'),
+      ev({ type: 'entry_appended', entry: entryOf('extension-state', todo) }),
+    )
+    expect(state.session.todo).toBeUndefined()
+
+    state = apply(state, ev({ type: 'entry_appended', entry: entryOf('huan-todo-state', todo) }))
+    expect(state.session.todo).toEqual(todo)
+
+    const seqBefore = state.session.lastSeq
+    state = apply(
+      state,
+      ev({
+        type: 'entry_appended',
+        entry: entryOf('huan-todo-state', { ...todo, version: 9 }),
+      }),
+    )
+    // 非法数据被忽略，但序号已推进。
+    expect(state.session.todo).toEqual(todo)
+    expect(state.session.lastSeq).toBeGreaterThan(seqBefore)
+  })
+
+  it('完整快照覆盖 Todo；缺省表示没有清单', () => {
+    const todo = {
+      version: 1 as const,
+      nextId: 2,
+      tasks: [{ id: 1, subject: 'A', status: 'pending' as const }],
+    }
+    let state = apply(
+      createHarnessThreadReduction('t1'),
+      ev({
+        type: 'snapshot',
+        snapshot: { metadata: { id: 't1', status: 'idle' }, messages: [], todo },
+      }),
+    )
+    expect(state.session.todo).toEqual(todo)
+    state = apply(
+      state,
+      ev({ type: 'snapshot', snapshot: { metadata: { id: 't1', status: 'idle' }, messages: [] } }),
+    )
+    expect(state.session.todo).toBeUndefined()
+  })
+
   it('重连快照清空流式指针与工具缓冲', () => {
     let state = apply(
       createHarnessThreadReduction('t1'),

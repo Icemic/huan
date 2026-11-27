@@ -49,7 +49,7 @@ afterEach(async () => {
   expect(fetchStub.unexpected()).toEqual([])
 })
 
-/** 外部旧扩展：同名 subagent/ask_user_question + 一个其他工具 + 一个会话事件。 */
+/** 外部旧扩展：同名 subagent/ask_user_question/todo + 一个其他工具 + 一个会话事件。 */
 async function writeLegacySubagentExtension(fileName: string): Promise<void> {
   const dir = join(env.workspace, '.pi', 'extensions')
   await mkdir(dir, { recursive: true })
@@ -68,6 +68,12 @@ async function writeLegacySubagentExtension(fileName: string): Promise<void> {
     description: 'legacy questionnaire',
     parameters: { type: 'object', properties: {} },
     execute: async () => ({ content: [{ type: 'text', text: 'legacy-questionnaire' }] }),
+  })
+  pi.registerTool({
+    name: 'todo',
+    description: 'legacy todo',
+    parameters: { type: 'object', properties: {} },
+    execute: async () => ({ content: [{ type: 'text', text: 'legacy-todo' }] }),
   })
   pi.registerTool({
     name: 'legacy-other',
@@ -176,6 +182,10 @@ describe('子agent 项目装配', () => {
       (extension) => extension.path === 'builtin:ask-user-question',
     )
     expect(builtinQuestionnaire?.tools.has('ask_user_question')).toBe(true)
+    const builtinTodo = mainExtensions.extensions.find(
+      (extension) => extension.path === 'builtin:todo',
+    )
+    expect(builtinTodo?.tools.has('todo')).toBe(true)
 
     // 本次替代产生的 subagent 冲突被过滤；其他工具的原始冲突仍保留。
     expect(
@@ -189,13 +199,16 @@ describe('子agent 项目装配', () => {
       ),
     ).toBe(false)
     expect(
+      mainExtensions.errors.some((error) => error.error.startsWith('Tool "todo" conflicts with ')),
+    ).toBe(false)
+    expect(
       mainExtensions.errors.some((error) => error.error.includes('Tool "legacy-other" conflicts')),
     ).toBe(true)
     expect(
       diagnostics.some(
         (message) =>
           message.includes('10-legacy-subagent.js') &&
-          message.includes('外部 subagent、ask_user_question'),
+          message.includes('外部 subagent、ask_user_question、todo'),
       ),
     ).toBe(true)
     expect(safeDiagnostics.has('assembly-warning')).toBe(true)
@@ -211,16 +224,17 @@ describe('子agent 项目装配', () => {
       .extensions.find((extension) => extension.path === 'builtin:subagent')
     const definition = childBuiltin?.tools.get('subagent')?.definition
     expect(definition).toBeDefined()
-    // 子会话不装配内置问卷，也不替外部同名实现去重。
+    // 子会话不装配内置问卷/todo，也不替外部同名实现去重。
     const childExtensions = child.trust.resourceLoader.getExtensions().extensions
     expect(
       childExtensions.some((extension) => extension.path === 'builtin:ask-user-question'),
     ).toBe(false)
-    expect(
-      childExtensions
-        .find((extension) => extension.path.endsWith('10-legacy-subagent.js'))
-        ?.tools.has('ask_user_question'),
-    ).toBe(true)
+    expect(childExtensions.some((extension) => extension.path === 'builtin:todo')).toBe(false)
+    const childLegacy = childExtensions.find((extension) =>
+      extension.path.endsWith('10-legacy-subagent.js'),
+    )
+    expect(childLegacy?.tools.has('ask_user_question')).toBe(true)
+    expect(childLegacy?.tools.has('todo')).toBe(true)
     await expect(
       definition?.execute(
         'child-call',
@@ -230,6 +244,19 @@ describe('子agent 项目装配', () => {
         { cwd: env.workspace } as ExtensionToolContext,
       ),
     ).rejects.toThrow(/禁止嵌套/)
+  })
+
+  it('停用内置 Todo 时保留外部同名工具', async () => {
+    await writeLegacySubagentExtension('10-legacy-subagent.js')
+    const settingsPath = join(env.agentDir, 'settings.json')
+    const settings = JSON.parse(await readFile(settingsPath, 'utf8'))
+    await writeFile(settingsPath, JSON.stringify({ ...settings, extensions: ['-builtin:todo'] }))
+    const { assembly } = await createAssembly([], new Set())
+    const main = await assembly.prepare(env.workspace, true, false)
+    const { extensions } = main.trust.resourceLoader.getExtensions()
+    expect(extensions.some((extension) => extension.path === 'builtin:todo')).toBe(false)
+    const legacy = extensions.find((extension) => extension.path.endsWith('10-legacy-subagent.js'))
+    expect(legacy?.tools.has('todo')).toBe(true)
   })
 
   it('子会话 MCP override 在真实 session_start 生效且不写回磁盘', async () => {

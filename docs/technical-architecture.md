@@ -145,6 +145,8 @@ JSONL 导入先逐行严格解析并校验 header/ID/版本/条目/父链，旧�
 
 主会话的内置 `ask_user_question` 在输入区上方展示结构化问卷。服务端按请求 ID 和调用来源登记，逐题校验后只结算一次；工具中止清理待答请求。启动期原有四类交互保持独立。提交结果随 Pi 工具消息保存；未提交答案仅保存在窗口 Zustand 中。见[提问工具迭代](iteration/2026-11/2026-11-28-feat-ask-user-question.md)。
 
+主会话的内置 `todo` 通过 `pi.appendEntry` 保存有版本的 `huan-todo-state` 自定义条目。当前 Pi 分支上最近一条有效状态是唯一数据源，模型可用 `list` 读取。热、冷快照与树导航按分支投影清单；实时更新复用 `entry_appended`。窗口只保存展开状态。见[会话 Todo 迭代](iteration/2026-11/2026-11-28-feat-session-todo.md)。
+
 ### 3.2.7 设置与资源清单
 
 设置接口接受显式global目标、会话ID或起始cwd。global只读取/保存agentDir/settings.json，不查询项目路径或信任；项目/会话配置路径固定为cwd/.pi/settings.json。项目原文需要通过信任检查；旧的“无受保护资源”缓存不能授权后来新增的配置。原文有界读取，经公开分发的Pi settings schema校验，SDK SettingsManager.fromStorage只合并本次安全读取的原文。未知字段保留，SHA-256 revision防止旧窗口覆盖；与既有设置操作共用串行写队列，同目录临时文件原子替换并回读确认。全局模型范围保存推进候选目录，自动压缩保存复用live设置缓存同步并保留项目覆盖；其余字段继续按重载/重启要求生效，live模型保持原选择。
@@ -186,8 +188,8 @@ codemode/tool-search 通过公开工厂按 named builtin/replaceable 装配，�
   - 命令通过类型化方法与 HTTP 请求/响应对应，无统一命令 `requestId`；Host UI 响应中的 `requestId` 只关联交互请求。
   - 会话事件信封为 `threadId + seq`，工具事件按需携带 `toolCallId/parentToolCallId`；无统一 `sessionId/runId` 事件信封。
   - 重连与首次订阅采用同一机制：订阅入口先交付带 `seq` 的权威快照，再在同一连接上接续实时事件。`seq` 可用于发现序号遗漏，但不依赖事件重放。
-  - 协议常量为 19；HostInfo 提供 `protocolVersion`，浏览器启动时同版比较，不匹配时停止业务初始化。没有协议版本范围协商、每请求版本身份头或旧版兼容层；未知事件/字段保持宽容。
-  - Host UI 为四种交互及安全投影；版本化应用自定义 `kind` 尚未实现。
+  - 协议常量为 23；HostInfo 提供 `protocolVersion`，浏览器启动时同版比较，不匹配时停止业务初始化。没有协议版本范围协商、每请求版本身份头或旧版兼容层；未知事件/字段保持宽容。
+  - Host UI 支持确认、选择、输入、编辑与会话问卷；启动期沿用原有四类交互。
 - 传输可替换：首期 HTTP/SSE；Electron 主进程共置、Tauri sidecar 或未来本地 IPC 都实现同一 `HarnessClient` 接口。
 
 ### 4.1 多订阅者语义（多窗口并发）
