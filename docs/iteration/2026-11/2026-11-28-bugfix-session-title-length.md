@@ -20,6 +20,10 @@
 
 ## 5. 实施与验证
 
-Pi SDK 合成请求确认不传 `reasoning` 时使用 `off`，并生成 `reasoning_effort: off`。标题请求预算从 64 提升到 256；core 测试断言 OpenAI-compatible 请求字段，并注入 `finish_reason: length` 且空正文的情形。标题服务 8 项测试、core 类型检查及定向 Biome 通过。用户所用 provider 的预算行为尚未核验，第二行提示来源仍未定位；仓库当前没有该英文错误文案，测试确认自动长度截断只发出一次标题请求。未运行 E2E、全仓测试或 build。
+Pi SDK 合成请求确认不传 `reasoning` 时使用 `off`，并生成 `reasoning_effort: off`。标题请求预算从 64 提升到 256；core 测试断言 OpenAI-compatible 请求字段，并注入 `finish_reason: length` 且空正文的情形。标题服务 8 项测试、core 类型检查及定向 Biome 通过。
+
+随后用 Playwright 连接用户正在运行的服务，在「测试」工作区新建会话并发送简短问候，复现 Host UI 通知 `title model returned no usable text (stop reason: length)`；该会话标题同时被设为模型生成的问候语。资源清单显示此工作区还加载名为 `pi-title` 的用户扩展。当前 huan 自动标题失败静默处理，只有手动生成才返回受控错误；这条 Host UI 通知和成功标题与独立加载的 `pi-title` 行为一致。故先前把剩余问题归为 huan 标题请求预算的判断不成立，扩大 huan 的预算不能修复该通知。
+
+我没有改动或读取用户个人扩展及凭据。下一步可在设置中暂时停用 `pi-title`，再新建一条简短测试会话；若错误通知消失，即可确认来源。此次 Playwright 测试只观察到一条错误通知，第二条的触发路径仍待对照验证。另外还需确认 provider 是否接受 huan 的标题预算。
 
 已确认 `length` 空正文不是 SDK 网络重试：Pi provider retry 默认 0 次，而成功接收的长度终止属于正常结果。
