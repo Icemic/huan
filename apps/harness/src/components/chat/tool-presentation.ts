@@ -67,6 +67,76 @@ export interface LsDetails {
   other?: unknown
 }
 
+export interface GrepToolInput {
+  pattern: string
+  /** 缺省表示 SDK 在会话起始目录搜索。 */
+  path?: string
+  glob?: string
+  /** 与 SDK 默认值一致时也保留原始值，只有 true 才进入摘要。 */
+  ignoreCase?: boolean
+  literal?: boolean
+  /** 0 表示不带上下文行，与默认一致。 */
+  context?: number
+  limit?: number
+}
+
+export interface FindToolInput {
+  pattern: string
+  /** 缺省表示 SDK 在会话起始目录搜索。 */
+  path?: string
+  limit?: number
+}
+
+export interface GrepDetails {
+  /** SDK 达到匹配条数上限时提前结束搜索，并回传实际生效的上限值。 */
+  matchLimitReached?: number
+  truncation?: string
+  /** SDK 把过长的匹配行截断为固定长度并追加标记。 */
+  linesTruncated?: boolean
+  other?: unknown
+}
+
+export interface FindDetails {
+  /** SDK 在结果达到上限时提前结束搜索，并回传实际生效的上限值。 */
+  resultLimitReached?: number
+  truncation?: string
+  other?: unknown
+}
+
+/** grep 单行：匹配行与上下文行在 SDK 里使用不同的分隔符。 */
+export type GrepResultLineKind = 'match' | 'context'
+
+export interface GrepResultLine {
+  line: number
+  text: string
+  kind: GrepResultLineKind
+}
+
+export interface GrepFileResult {
+  path: string
+  /** 同一文件的（行号 → 内容）去重后按行号排列。 */
+  lines: readonly GrepResultLine[]
+}
+
+export interface GrepResult {
+  files: readonly GrepFileResult[]
+  /** 匹配行数，不含上下文行。 */
+  matchCount: number
+  /** 无法识别的输出行，按原样展示。 */
+  unparsed: readonly string[]
+  /** SDK 追加在输出末尾的提示文本（方括号已去掉）。 */
+  notices: readonly string[]
+  /** SDK 的空结果哨兵，或没有任何可识别结果。 */
+  empty: boolean
+}
+
+export interface FindResult {
+  /** SDK 输出的相对路径；目录带尾部 "/"。 */
+  paths: readonly string[]
+  notices: readonly string[]
+  empty: boolean
+}
+
 export interface LsListing {
   /** 输出行；全部是目录项名，目录带 SDK 的 "/" 后缀。 */
   entries: readonly string[]
@@ -84,6 +154,9 @@ const nonEmptyString = (value: unknown): value is string =>
 
 const nonNegativeInteger = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0
+
+/** 上限类参数在 0 或负值时行为与默认不一致，只用正整数进入展示模型。 */
+const positiveInteger = (value: unknown): value is number => nonNegativeInteger(value) && value > 0
 
 const finiteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value)
@@ -238,7 +311,7 @@ export const commandSummaryOf = (command: string): string => {
 /** 标准参数之外的未知字段；没有剩余字段时返回 undefined。 */
 export const otherArgumentsOf = (
   args: Record<string, unknown>,
-  tool: 'read' | 'write' | 'edit' | 'bash' | 'ls',
+  tool: 'read' | 'write' | 'edit' | 'bash' | 'ls' | 'grep' | 'find',
 ): unknown => {
   const known: Record<typeof tool, readonly string[]> = {
     read: [
@@ -256,6 +329,21 @@ export const otherArgumentsOf = (
     ls: [
       ...(nonEmptyString(args.path) ? ['path'] : []),
       ...(nonNegativeInteger(args.limit) ? ['limit'] : []),
+    ],
+    grep: [
+      'pattern',
+      ...(nonEmptyString(args.path) ? ['path'] : []),
+      ...(nonEmptyString(args.glob) ? ['glob'] : []),
+      // 显式 false 与 SDK 默认一致，不在摘要里重复，但也不算未知字段。
+      ...(typeof args.ignoreCase === 'boolean' ? ['ignoreCase'] : []),
+      ...(typeof args.literal === 'boolean' ? ['literal'] : []),
+      ...(nonNegativeInteger(args.context) ? ['context'] : []),
+      ...(positiveInteger(args.limit) ? ['limit'] : []),
+    ],
+    find: [
+      'pattern',
+      ...(nonEmptyString(args.path) ? ['path'] : []),
+      ...(positiveInteger(args.limit) ? ['limit'] : []),
     ],
   }
   // 只有实际进入展示模型的值才算已知；null 与非法值继续留在其他参数。
@@ -468,6 +556,279 @@ export const lsDetailsOf = (details: unknown): LsDetails => {
     ...(truncationText === undefined ? {} : { truncation: truncationText }),
     ...(hasKeys(other) ? { other } : {}),
   }
+}
+
+/**
+ * grep 参数：对齐 SDK 的 grep schema。
+ *
+ * pattern 是主字段，不可读则整体回退到通用展示；path 决定搜索范围，显式
+ * 给出但不可读时也不猜测，直接回退。glob 与布尔、行数类选项不可读时只留在
+ * “其他参数”。limit 仅在正整数时进入展示模型，因为 0 与 SDK 的取值行为不同。
+ */
+export const grepToolInputOf = (args: Record<string, unknown>): GrepToolInput | undefined => {
+  const { pattern, path, glob, ignoreCase, literal, context, limit } = args
+  if (typeof pattern !== 'string') return undefined
+  if (path !== undefined && typeof path !== 'string') return undefined
+  return {
+    pattern,
+    ...(path === undefined ? {} : { path }),
+    ...(nonEmptyString(glob) ? { glob } : {}),
+    ...(typeof ignoreCase === 'boolean' ? { ignoreCase } : {}),
+    ...(typeof literal === 'boolean' ? { literal } : {}),
+    ...(nonNegativeInteger(context) ? { context } : {}),
+    ...(positiveInteger(limit) ? { limit } : {}),
+  }
+}
+
+/** find 参数：对齐 SDK 的 find schema，规则与 grep 一致。 */
+export const findToolInputOf = (args: Record<string, unknown>): FindToolInput | undefined => {
+  const { pattern, path, limit } = args
+  if (typeof pattern !== 'string') return undefined
+  if (path !== undefined && typeof path !== 'string') return undefined
+  return {
+    pattern,
+    ...(path === undefined ? {} : { path }),
+    ...(positiveInteger(limit) ? { limit } : {}),
+  }
+}
+
+/** 标题元数据：只标注非默认的搜索范围，"." 即会话起始目录。 */
+export const searchScopeSummaryOf = (path: string | undefined): string | undefined =>
+  path === undefined || path.length === 0 || path === '.' ? undefined : path
+
+/** grep 参数摘要：只列出会改变搜索行为的显式选项。 */
+export const grepOptionsSummaryOf = (input: GrepToolInput): string | undefined => {
+  const parts: string[] = []
+  if (input.path !== undefined && input.path.length > 0) parts.push(`路径 ${input.path}`)
+  if (input.glob !== undefined) parts.push(`glob ${input.glob}`)
+  if (input.ignoreCase === true) parts.push('忽略大小写')
+  if (input.literal === true) parts.push('字面量')
+  // context: 0 与 SDK 默认一致，不占摘要宽度。
+  if (input.context !== undefined && input.context > 0) parts.push(`上下文 ${input.context} 行`)
+  if (input.limit !== undefined) parts.push(`最多 ${input.limit} 条匹配`)
+  return parts.length > 0 ? parts.join(' · ') : undefined
+}
+
+/** find 参数摘要：搜索目录与结果上限。 */
+export const findOptionsSummaryOf = (input: FindToolInput): string | undefined => {
+  const parts: string[] = []
+  if (input.path !== undefined && input.path.length > 0) parts.push(`路径 ${input.path}`)
+  if (input.limit !== undefined) parts.push(`最多 ${input.limit} 个结果`)
+  return parts.length > 0 ? parts.join(' · ') : undefined
+}
+
+/** SDK 空结果哨兵；只用于识别，不翻译原始输出。 */
+const SDK_GREP_EMPTY = 'No matches found'
+const SDK_FIND_EMPTY = 'No files found matching pattern'
+
+/**
+ * SDK 追加在输出末尾的提示块：固定是「空行 + 方括号行」。
+ *
+ * 同时要求前一行是空行，避免把恰好叫 `[x]` 的最后一条结果当成提示。
+ */
+const SEARCH_NOTICE_PATTERN = /^\[(.*)\]$/
+
+const searchOutputLinesOf = (output: string): { lines: string[]; notices: string[] } => {
+  const lines = stripAnsi(output).split('\n')
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  const notices: string[] = []
+  const last = lines[lines.length - 1]
+  const notice = last === undefined ? null : SEARCH_NOTICE_PATTERN.exec(last)
+  if (notice !== null && lines[lines.length - 2] === '') {
+    const inner = notice[1]
+    if (inner !== undefined) notices.push(inner)
+    lines.pop()
+    lines.pop()
+    while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  }
+  return { lines, notices }
+}
+
+/**
+ * 匹配行形如 `路径:行号: 文本`；路径不含 `:数字: `，非贪婪取第一处分隔符。
+ * 分隔符后的空格是 SDK 固定输出的一部分，文本自带缩进仍原样保留。
+ */
+const GREP_MATCH_PATTERN = /^(.*?):(\d+):(?: (.*))?$/
+/** 上下文行去掉已知路径前缀后形如 `行号- 文本`。 */
+const GREP_CONTEXT_REST_PATTERN = /^(\d+)-(?: (.*))?$/
+
+/** 上下文行必须与所属匹配块共用路径前缀，避免文本里的分隔符干扰解析。 */
+const grepContextLineOf = (
+  line: string,
+  path: string,
+): { line: number; text: string } | undefined => {
+  const prefix = `${path}-`
+  if (!line.startsWith(prefix)) return undefined
+  const rest = GREP_CONTEXT_REST_PATTERN.exec(line.slice(prefix.length))
+  if (rest === null) return undefined
+  const lineNumber = Number(rest[1])
+  if (!(lineNumber >= 1)) return undefined
+  return { line: lineNumber, text: rest[2] ?? '' }
+}
+
+const emptyGrepResult = (): GrepResult => ({
+  files: [],
+  matchCount: 0,
+  unparsed: [],
+  notices: [],
+  empty: true,
+})
+
+/**
+ * grep 输出：逐行拆出匹配行与上下文行，并按文件、行号归并。
+ *
+ * SDK 在带上下文时为每个匹配单独输出一个块，上下文行可以出现在所属匹配行
+ * 之前，且相邻匹配的重叠上下文会重复。已知当前文件后可直接按路径前缀拆开；
+ * 新文件的开头几行先挂起，等它的匹配行出现后再按路径归属，仍不匹配才按原样
+ * 交给调用方展示。同一文件同一行号只对应一行内容，因此按行号归并不丢信息；
+ * 同一位置既当上下文又当匹配时保留匹配。
+ */
+export const grepResultOf = (output: string | undefined): GrepResult => {
+  if (output === undefined || output.length === 0) return emptyGrepResult()
+  const normalized = stripAnsi(output)
+  if (normalized === SDK_GREP_EMPTY) return emptyGrepResult()
+  const { lines, notices } = searchOutputLinesOf(normalized)
+  const files = new Map<string, Map<number, GrepResultLine>>()
+  const unparsed: string[] = []
+  let pending: string[] = []
+  let current: string | undefined
+  let matchCount = 0
+
+  const addRow = (path: string, row: GrepResultLine): void => {
+    let rows = files.get(path)
+    if (rows === undefined) {
+      rows = new Map()
+      files.set(path, rows)
+    }
+    // 上下文行不覆盖已存在的同一位置，匹配行总是覆盖。
+    if (row.kind === 'match' || !rows.has(row.line)) rows.set(row.line, row)
+  }
+
+  for (const line of lines) {
+    if (current !== undefined) {
+      const context = grepContextLineOf(line, current)
+      if (context !== undefined) {
+        addRow(current, { line: context.line, text: context.text, kind: 'context' })
+        continue
+      }
+    }
+    const match = GREP_MATCH_PATTERN.exec(line)
+    const path = match?.[1]
+    const lineNumber = match === null ? Number.NaN : Number(match[2])
+    if (path === undefined || path.length === 0 || !(lineNumber >= 1)) {
+      // 暂时无法归属：可能是下一个文件匹配块的前置上下文行。
+      pending.push(line)
+      continue
+    }
+    if (pending.length > 0) {
+      for (const raw of pending) {
+        const context = grepContextLineOf(raw, path)
+        if (context === undefined) unparsed.push(raw)
+        else addRow(path, { line: context.line, text: context.text, kind: 'context' })
+      }
+      pending = []
+    }
+    matchCount += 1
+    addRow(path, { line: lineNumber, text: match?.[3] ?? '', kind: 'match' })
+    current = path
+  }
+  unparsed.push(...pending)
+  return {
+    files: [...files].map(([path, rows]) => ({
+      path,
+      lines: [...rows.values()].sort((a, b) => a.line - b.line),
+    })),
+    matchCount,
+    unparsed,
+    notices,
+    empty: matchCount === 0 && unparsed.length === 0,
+  }
+}
+
+/** find 输出：每行一个相对路径，末尾可能追加提示块。 */
+export const findResultOf = (output: string | undefined): FindResult => {
+  if (output === undefined || output.length === 0) {
+    return { paths: [], notices: [], empty: true }
+  }
+  const normalized = stripAnsi(output)
+  if (normalized === SDK_FIND_EMPTY) return { paths: [], notices: [], empty: true }
+  const { lines, notices } = searchOutputLinesOf(normalized)
+  // SDK 已跳过空行；这里只丢弃真正的空行，不改写文件名，重复结果也按原序保留。
+  const paths = lines.filter((line) => line.length > 0)
+  return { paths, notices, empty: paths.length === 0 }
+}
+
+/** grep 详情：上限、字节截断与行截断转信息行，原始详情继续可查。 */
+export const grepDetailsOf = (details: unknown): GrepDetails => {
+  if (details === undefined) return {}
+  if (!isRecord(details)) return { other: details }
+  const { matchLimitReached, truncation, linesTruncated, ...rest } = details
+  const limit = positiveInteger(matchLimitReached) ? matchLimitReached : undefined
+  const truncationText = truncationTextOf(truncation)
+  const lineTruncated = linesTruncated === true ? true : undefined
+  const other: Record<string, unknown> = { ...rest }
+  // 原始字段与非法值不属于专门展示内容，始终保留可查。
+  if (truncation !== undefined) other.truncation = truncation
+  if (matchLimitReached !== undefined && limit === undefined) {
+    other.matchLimitReached = matchLimitReached
+  }
+  if (linesTruncated !== undefined && lineTruncated === undefined) {
+    other.linesTruncated = linesTruncated
+  }
+  return {
+    ...(limit === undefined ? {} : { matchLimitReached: limit }),
+    ...(truncationText === undefined ? {} : { truncation: truncationText }),
+    ...(lineTruncated === undefined ? {} : { linesTruncated: lineTruncated }),
+    ...(hasKeys(other) ? { other } : {}),
+  }
+}
+
+/** find 详情：结果上限与字节截断转信息行，原始详情继续可查。 */
+export const findDetailsOf = (details: unknown): FindDetails => {
+  if (details === undefined) return {}
+  if (!isRecord(details)) return { other: details }
+  const { resultLimitReached, truncation, ...rest } = details
+  const limit = positiveInteger(resultLimitReached) ? resultLimitReached : undefined
+  const truncationText = truncationTextOf(truncation)
+  const other: Record<string, unknown> = { ...rest }
+  if (truncation !== undefined) other.truncation = truncation
+  if (resultLimitReached !== undefined && limit === undefined) {
+    other.resultLimitReached = resultLimitReached
+  }
+  return {
+    ...(limit === undefined ? {} : { resultLimitReached: limit }),
+    ...(truncationText === undefined ? {} : { truncation: truncationText }),
+    ...(hasKeys(other) ? { other } : {}),
+  }
+}
+
+/** grep 上限提示：详情优先，仅在详情缺失时回落到输出提示。 */
+export const grepLimitTextOf = (
+  details: GrepDetails,
+  notices: readonly string[],
+): string | undefined => {
+  const parts: string[] = []
+  if (details.matchLimitReached !== undefined) {
+    parts.push(`已达 ${details.matchLimitReached} 条匹配上限，调大 limit 可查看更多`)
+  }
+  if (details.truncation !== undefined) parts.push(details.truncation)
+  if (details.linesTruncated) parts.push('部分匹配行已截断，用 read 查看完整内容')
+  if (parts.length === 0) parts.push(...notices)
+  return parts.length > 0 ? parts.join(' · ') : undefined
+}
+
+/** find 上限提示：详情优先，仅在详情缺失时回落到输出提示。 */
+export const findLimitTextOf = (
+  details: FindDetails,
+  notices: readonly string[],
+): string | undefined => {
+  const parts: string[] = []
+  if (details.resultLimitReached !== undefined) {
+    parts.push(`已达 ${details.resultLimitReached} 个结果上限，调大 limit 可查看更多`)
+  }
+  if (details.truncation !== undefined) parts.push(details.truncation)
+  if (parts.length === 0) parts.push(...notices)
+  return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
 /** 复制终端可读文本，ANSI解析使用维护中的标准实现。 */

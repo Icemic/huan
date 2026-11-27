@@ -6,7 +6,7 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Page, type TestInfo, test } from '@playwright/test'
 import { E2E_HOST_URL } from './config.js'
 import {
   assistantMessages,
@@ -871,4 +871,307 @@ test('导入的 ls 结果按详情展示截断，损坏参数回落通用 JSON',
   await expect(fallback).toContainText('42')
   await expect(fallback).toContainText('PATTERN-LESS')
   await expect(fallback.locator('[data-slot="huan-ls-listing"]')).toHaveCount(0)
+})
+
+/** 按工具名定位查找类工具卡；活动组展开后才渲染成员卡片。 */
+const searchParts = (page: Page, toolName: 'grep' | 'find') =>
+  page
+    .locator('[data-slot="huan-tool-part"]')
+    .filter({ has: page.locator(`[data-tool-name="${toolName}"]`) })
+
+const searchTrigger = (page: Page, toolName: 'grep' | 'find', index: number) =>
+  searchParts(page, toolName).nth(index).locator('[data-slot="trace-collapsible-trigger"]').first()
+
+interface ImportedToolCall {
+  name: 'grep' | 'find'
+  args: unknown
+  output: string
+  details?: unknown
+  isError?: boolean
+}
+
+/**
+ * 构造导入用的会话条目：起始会话 + 逐条工具调用与结果。
+ *
+ * grep / find 依赖外部 rg、fd 二进制，浏览器验收改为导入固定输出，避免每次
+ * 运行时下载工具；输出文本与详情严格按 Pi SDK 1.4.0 的实际格式书写。
+ */
+const importedSearchSessionOf = (
+  cwd: string,
+  id: string,
+  calls: readonly ImportedToolCall[],
+): unknown[] => {
+  const timestamp = Date.now()
+  const entries: unknown[] = [
+    {
+      type: 'session',
+      version: 3,
+      id,
+      timestamp: new Date(timestamp).toISOString(),
+      cwd,
+    },
+  ]
+  let parentId: string | null = null
+  let sequence = 0
+  for (const [index, call] of calls.entries()) {
+    const callId = `${id}-call-${index}`
+    const assistantId = `${id}-assistant-${index}`
+    const resultId = `${id}-result-${index}`
+    const callTime = timestamp + sequence * 2 + 1
+    const resultTime = callTime + 1
+    sequence += 1
+    entries.push(
+      {
+        type: 'message',
+        id: assistantId,
+        parentId,
+        timestamp: new Date(callTime).toISOString(),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'toolCall', id: callId, name: call.name, arguments: call.args }],
+          api: 'openai-completions',
+          provider: 'huan-test',
+          model: 'test-model-a',
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: 'toolUse',
+          timestamp: callTime,
+        },
+      },
+      {
+        type: 'message',
+        id: resultId,
+        parentId: assistantId,
+        timestamp: new Date(resultTime).toISOString(),
+        message: {
+          role: 'toolResult',
+          toolCallId: callId,
+          toolName: call.name,
+          content: [{ type: 'text', text: call.output }],
+          ...(call.details === undefined ? {} : { details: call.details }),
+          isError: call.isError === true,
+          timestamp: resultTime,
+        },
+      },
+    )
+    parentId = resultId
+  }
+  return entries
+}
+
+/** 通过导入对话框打开构造好的会话。 */
+async function importSearchSession(
+  page: Page,
+  testInfo: TestInfo,
+  workspaceName: string,
+  fileName: string,
+  entries: readonly unknown[],
+): Promise<void> {
+  const sourcePath = testInfo.outputPath(fileName)
+  await writeFile(sourcePath, `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n`)
+  await page.getByRole('button', { name: '导入 JSONL', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '导入 JSONL 会话' })
+  await dialog.getByRole('combobox', { name: '目标工作区' }).click()
+  await page.getByRole('option', { name: workspaceName, exact: true }).click()
+  await dialog.getByLabel('服务端 JSONL 绝对路径').fill(sourcePath)
+  await dialog.getByRole('button', { name: '预览导入' }).click()
+  await expect(dialog.locator('[data-slot="huan-import-preview"]')).toBeVisible()
+  await dialog.getByRole('button', { name: '确认导入' }).click()
+  await expect(dialog.getByRole('status')).toContainText('会话已导入')
+  await dialog.getByRole('button', { name: '打开已导入会话' }).click()
+  await expect(dialog).toHaveCount(0)
+}
+
+test('grep 显示查询摘要与匹配块，无匹配、失败与损坏参数保持可读', async ({
+  page,
+  request,
+}, testInfo) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const run = Date.now().toString(36)
+  const project = await createProject(request, `内容查找-${run}`)
+  const workspaceName = `内容查找工作区-${run}`
+  await createWorkspaceApi(request, workspaceName, [{ alias: 'p', path: project.path }])
+  // SDK 带上下文时：匹配行 `路径:行号: 文本`，上下文行 `路径-行号- 文本`，
+  // 同一匹配块里上下文行会出现在匹配行之前。
+  const matched = [
+    'src/a.ts-2- export const b = 2',
+    'src/a.ts:3: // TODO fix',
+    'src/a.ts-4- export const c = 3',
+    'src/b.ts-7- const y = 2',
+    'src/b.ts:8: // TODO here',
+    '',
+    '[2 matches limit reached. Use limit=4 for more, or refine pattern. 50.0KB limit reached]',
+  ].join('\n')
+  const truncation = {
+    truncated: true,
+    truncatedBy: 'bytes',
+    outputLines: 5,
+    outputBytes: 2048,
+    totalBytes: 10240,
+    maxBytes: 51200,
+    lastLinePartial: false,
+  }
+  const entries = importedSearchSessionOf(project.path, `grep-import-${run}`, [
+    {
+      name: 'grep',
+      args: {
+        pattern: 'TODO',
+        path: 'src',
+        glob: '*.ts',
+        ignoreCase: true,
+        context: 1,
+        limit: 2,
+      },
+      output: matched,
+      details: { matchLimitReached: 2, linesTruncated: true, truncation },
+    },
+    { name: 'grep', args: { pattern: 'NOPE' }, output: 'No matches found' },
+    {
+      name: 'grep',
+      args: { pattern: 'TODO', path: 'missing' },
+      output: 'Path not found: /missing',
+      isError: true,
+    },
+    // pattern 明确不可读：保留通用参数/输出 JSON，不猜测搜索内容。
+    { name: 'grep', args: { pattern: 42 }, output: 'PATTERN-LESS' },
+  ])
+
+  await openApp(page)
+  await importSearchSession(page, testInfo, workspaceName, `grep-import-${run}.jsonl`, entries)
+
+  // 活动分组逻辑不变：连续排查类调用仍归入同一个读取组，展开后才渲染成员。
+  await expect(activityTrigger(page, 'read')).toContainText('查找')
+  await expandActivityGroup(page, 'read')
+  await expect(
+    page.locator('[data-slot="huan-activity-group"] [data-tool-name="grep"]'),
+  ).toHaveCount(4)
+  await expect(searchParts(page, 'grep')).toHaveCount(4)
+
+  // 首条：标题显示动作、模式与搜索范围；展开后先给出完整查询摘要。
+  await expect(searchTrigger(page, 'grep', 0)).toContainText('搜索')
+  await expect(searchTrigger(page, 'grep', 0)).toContainText('TODO')
+  await expect(searchTrigger(page, 'grep', 0)).toContainText('src')
+  await searchTrigger(page, 'grep', 0).click()
+  const first = searchParts(page, 'grep').nth(0)
+  await expect(first).toContainText(
+    '路径 src · glob *.ts · 忽略大小写 · 上下文 1 行 · 最多 2 条匹配',
+  )
+  const results = first.locator('[data-slot="huan-grep-results"]')
+  await expect(results).toContainText('2 条匹配')
+  // 按文件分组，匹配行与上下文行分别标注。
+  await expect(results).toContainText('src/a.ts')
+  await expect(results).toContainText('src/b.ts')
+  await expect(results.locator('[data-kind="match"]')).toHaveCount(2)
+  await expect(results.locator('[data-kind="context"]')).toHaveCount(3)
+  await expect(results).toContainText('// TODO here')
+  await expect(results.locator('[data-kind="context"]').first()).toContainText('export const b = 2')
+  // 上限、字节截断与行截断各自出现一次，SDK 的原始提示行不再重复展示。
+  await expect(first).toContainText('已达 2 条匹配上限')
+  await expect(first).toContainText('上限 50 KB')
+  await expect(first).toContainText('部分匹配行已截断')
+  await expect(first).not.toContainText('matches limit reached')
+  await results.hover()
+  await results.getByRole('button', { name: '复制原始输出' }).click()
+  // 复制的是 SDK 原始输出，包含提示块。
+  await expect.poll(() => normalizedClipboard(page)).toBe(matched)
+
+  // 无匹配：保留原输出可复制，只显示空状态。
+  await searchTrigger(page, 'grep', 1).click()
+  const empty = searchParts(page, 'grep').nth(1)
+  await expect(empty.locator('[data-slot="huan-grep-results"]')).toContainText('0 条匹配')
+  await expect(empty.locator('[data-slot="huan-grep-results"]')).toContainText('无匹配')
+  await expect(empty).not.toContainText('No matches found')
+
+  // 失败：默认展开并显示 SDK 错误原文，不生成结果块。
+  const failed = searchParts(page, 'grep').nth(2)
+  await expect(searchTrigger(page, 'grep', 2)).toHaveAttribute('aria-expanded', 'true')
+  await expect(searchTrigger(page, 'grep', 2)).toContainText('失败')
+  await expect(failed).toContainText('Path not found: /missing')
+  await expect(failed.locator('[data-slot="huan-grep-results"]')).toHaveCount(0)
+
+  // 损坏参数：标题回到通用文案，参数以 JSON 展示。
+  const fallback = searchParts(page, 'grep').nth(3)
+  await expect(searchTrigger(page, 'grep', 3)).toContainText('已运行 grep')
+  await searchTrigger(page, 'grep', 3).click()
+  await expect(fallback).toContainText('参数')
+  await expect(fallback).toContainText('42')
+  await expect(fallback).toContainText('PATTERN-LESS')
+  await expect(fallback.locator('[data-slot="huan-grep-results"]')).toHaveCount(0)
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.screenshot({ path: testInfo.outputPath('grep-light.png'), fullPage: true })
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.screenshot({ path: testInfo.outputPath('grep-dark.png'), fullPage: true })
+  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+
+  // 窄屏：查询摘要与长文本换行，不产生页面横向滚动。
+  await page.setViewportSize({ width: 640, height: 900 })
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    .toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('grep-narrow-640.png'), fullPage: true })
+})
+
+test('find 显示文件结果与上限提示，空结果保持可读', async ({ page, request }, testInfo) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const run = Date.now().toString(36)
+  const project = await createProject(request, `文件查找-${run}`)
+  const workspaceName = `文件查找工作区-${run}`
+  await createWorkspaceApi(request, workspaceName, [{ alias: 'p', path: project.path }])
+  // SDK 输出相对路径（目录带 "/"），末尾追加空行 + 方括号提示块。
+  const matched = [
+    'a.ts',
+    'nested/b.ts',
+    '',
+    '[2 results limit reached. Use limit=4 for more]',
+  ].join('\n')
+  const entries = importedSearchSessionOf(project.path, `find-import-${run}`, [
+    {
+      name: 'find',
+      args: { pattern: '*.ts', path: 'src', limit: 2 },
+      output: matched,
+      details: { resultLimitReached: 2 },
+    },
+    { name: 'find', args: { pattern: '*.md' }, output: 'No files found matching pattern' },
+  ])
+
+  await openApp(page)
+  await importSearchSession(page, testInfo, workspaceName, `find-import-${run}.jsonl`, entries)
+
+  await expandActivityGroup(page, 'read')
+  await expect(
+    page.locator('[data-slot="huan-activity-group"] [data-tool-name="find"]'),
+  ).toHaveCount(2)
+
+  await expect(searchTrigger(page, 'find', 0)).toContainText('查找')
+  await expect(searchTrigger(page, 'find', 0)).toContainText('*.ts')
+  await expect(searchTrigger(page, 'find', 0)).toContainText('src')
+  await searchTrigger(page, 'find', 0).click()
+  const first = searchParts(page, 'find').nth(0)
+  await expect(first).toContainText('路径 src · 最多 2 个结果')
+  const results = first.locator('[data-slot="huan-find-results"]')
+  await expect(results).toContainText('2 个文件')
+  await expect(results.locator('li')).toHaveText(['a.ts', 'nested/b.ts'])
+  // 上限提示来自详情，SDK 原始提示行不重复展示。
+  await expect(first).toContainText('已达 2 个结果上限')
+  await expect(first).not.toContainText('results limit reached')
+  await results.hover()
+  await results.getByRole('button', { name: '复制原始输出' }).click()
+  await expect.poll(() => normalizedClipboard(page)).toBe(matched)
+
+  // 空结果：显示空状态而不是 SDK 哨兵文本。
+  await searchTrigger(page, 'find', 1).click()
+  const empty = searchParts(page, 'find').nth(1)
+  await expect(empty.locator('[data-slot="huan-find-results"]')).toContainText('0 个文件')
+  await expect(empty.locator('[data-slot="huan-find-results"]')).toContainText('无匹配文件')
+  await expect(empty).not.toContainText('No files found matching pattern')
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.screenshot({ path: testInfo.outputPath('find-light.png'), fullPage: true })
 })

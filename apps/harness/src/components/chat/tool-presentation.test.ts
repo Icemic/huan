@@ -5,6 +5,16 @@ import {
   commandSummaryOf,
   editDetailsOf,
   editToolInputOf,
+  findDetailsOf,
+  findLimitTextOf,
+  findOptionsSummaryOf,
+  findResultOf,
+  findToolInputOf,
+  grepDetailsOf,
+  grepLimitTextOf,
+  grepOptionsSummaryOf,
+  grepResultOf,
+  grepToolInputOf,
   isShellFailureExit,
   isShellSuccessExit,
   lineCountOf,
@@ -19,6 +29,7 @@ import {
   readRangeDetailOf,
   readRangeSummaryOf,
   readToolInputOf,
+  searchScopeSummaryOf,
   shellExitLabelOf,
   shellPlainText,
   truncationTextOf,
@@ -388,6 +399,287 @@ describe('ls 目录列表', () => {
     expect(otherArgumentsOf({}, 'ls')).toBeUndefined()
     expect(otherArgumentsOf({ limit: -1 }, 'ls')).toEqual({ limit: -1 })
     expect(otherArgumentsOf({ path: 42 }, 'ls')).toEqual({ path: 42 })
+  })
+})
+
+describe('grep 参数与匹配结果', () => {
+  it('pattern 必读，path 不可读时整体回退，其余选项非法只留在其他参数', () => {
+    expect(grepToolInputOf({ pattern: 'TODO' })).toEqual({ pattern: 'TODO' })
+    expect(
+      grepToolInputOf({
+        pattern: 'TODO',
+        path: 'src',
+        glob: '*.ts',
+        ignoreCase: true,
+        literal: false,
+        context: 2,
+        limit: 20,
+      }),
+    ).toEqual({
+      pattern: 'TODO',
+      path: 'src',
+      glob: '*.ts',
+      ignoreCase: true,
+      literal: false,
+      context: 2,
+      limit: 20,
+    })
+    // context 0 与默认一致但仍保留；limit 0 与 SDK 实际取值不一致，不进模型。
+    expect(grepToolInputOf({ pattern: 'p', context: 0, limit: 0 })).toEqual({
+      pattern: 'p',
+      context: 0,
+    })
+    expect(grepToolInputOf({ pattern: 'p', limit: -1, glob: '' })).toEqual({ pattern: 'p' })
+    expect(grepToolInputOf({ pattern: 'p', limit: 1.5, context: -1 })).toEqual({ pattern: 'p' })
+    expect(grepToolInputOf({ pattern: 'p', ignoreCase: 'yes' })).toEqual({ pattern: 'p' })
+    expect(grepToolInputOf({ pattern: '' })).toEqual({ pattern: '' })
+    expect(grepToolInputOf({ pattern: 42 })).toBeUndefined()
+    expect(grepToolInputOf({ pattern: 'p', path: '' })).toEqual({ pattern: 'p', path: '' })
+    expect(grepToolInputOf({ pattern: 'p', path: 42 })).toBeUndefined()
+  })
+
+  it('参数摘要只包含会改变搜索行为的显式选项', () => {
+    expect(
+      grepOptionsSummaryOf({
+        pattern: 'TODO',
+        path: 'src',
+        glob: '*.ts',
+        ignoreCase: true,
+        literal: true,
+        context: 2,
+        limit: 20,
+      }),
+    ).toBe('路径 src · glob *.ts · 忽略大小写 · 字面量 · 上下文 2 行 · 最多 20 条匹配')
+    // 显式 false 与默认一致，不值得占一行摘要。
+    expect(
+      grepOptionsSummaryOf({ pattern: 'p', ignoreCase: false, literal: false }),
+    ).toBeUndefined()
+    expect(grepOptionsSummaryOf({ pattern: 'p', context: 0 })).toBeUndefined()
+    expect(grepOptionsSummaryOf({ pattern: 'p', limit: 10 })).toBe('最多 10 条匹配')
+    expect(searchScopeSummaryOf('src')).toBe('src')
+    expect(searchScopeSummaryOf(undefined)).toBeUndefined()
+    expect(searchScopeSummaryOf('.')).toBeUndefined()
+  })
+
+  it('无上下文时逐行拆分匹配行，路径与文本分别保留', () => {
+    const result = grepResultOf(
+      'src/a.ts:3: const a = 1\nsrc/b.ts:9: time: 12:30\nlib/c.ts:1: arr[0]',
+    )
+    expect(result).toEqual({
+      files: [
+        { path: 'src/a.ts', lines: [{ line: 3, text: 'const a = 1', kind: 'match' }] },
+        { path: 'src/b.ts', lines: [{ line: 9, text: 'time: 12:30', kind: 'match' }] },
+        { path: 'lib/c.ts', lines: [{ line: 1, text: 'arr[0]', kind: 'match' }] },
+      ],
+      matchCount: 3,
+      unparsed: [],
+      notices: [],
+      empty: false,
+    })
+  })
+
+  it('上下文行按所属路径解析，重叠块去重且匹配行优先', () => {
+    // SDK 为每个匹配单独输出一个块，context: 2 时相邻匹配的上下文会重叠。
+    const output = [
+      'src/a.ts-1- a',
+      'src/a.ts-2- b',
+      'src/a.ts:3: TODO1',
+      'src/a.ts-4- c',
+      'src/a.ts-5- e',
+      'src/a.ts-3- TODO1',
+      'src/a.ts-4- c',
+      'src/a.ts:5: TODO2',
+      'src/a.ts-6- f -12- g',
+    ].join('\n')
+    const result = grepResultOf(output)
+    expect(result.matchCount).toBe(2)
+    expect(result.files).toEqual([
+      {
+        path: 'src/a.ts',
+        lines: [
+          { line: 1, text: 'a', kind: 'context' },
+          { line: 2, text: 'b', kind: 'context' },
+          { line: 3, text: 'TODO1', kind: 'match' },
+          { line: 4, text: 'c', kind: 'context' },
+          { line: 5, text: 'TODO2', kind: 'match' },
+          { line: 6, text: 'f -12- g', kind: 'context' },
+        ],
+      },
+    ])
+  })
+
+  it('多个文件的前置上下文行归属各自的匹配块', () => {
+    // 每个块的首行是上下文行，此时还不知道所属文件，需要等匹配行出现。
+    const result = grepResultOf(
+      ['src/a.ts-1- first', 'src/a.ts:2: hit', 'src/b.ts-4- ctx', 'src/b.ts:5: hit'].join('\n'),
+    )
+    expect(result.matchCount).toBe(2)
+    expect(result.unparsed).toEqual([])
+    expect(result.files).toEqual([
+      {
+        path: 'src/a.ts',
+        lines: [
+          { line: 1, text: 'first', kind: 'context' },
+          { line: 2, text: 'hit', kind: 'match' },
+        ],
+      },
+      {
+        path: 'src/b.ts',
+        lines: [
+          { line: 4, text: 'ctx', kind: 'context' },
+          { line: 5, text: 'hit', kind: 'match' },
+        ],
+      },
+    ])
+  })
+
+  it('同文件不同匹配保持行号顺序，空文本保留为空', () => {
+    const result = grepResultOf('a.ts:9: nine\na.ts:2: \na.ts:5: five')
+    const file = result.files[0]
+    if (file?.path !== 'a.ts') throw new Error('应识别同一个文件')
+    expect(file.lines).toEqual([
+      { line: 2, text: '', kind: 'match' },
+      { line: 5, text: 'five', kind: 'match' },
+      { line: 9, text: 'nine', kind: 'match' },
+    ])
+  })
+
+  it('末尾提示块单独拆出，空结果哨兵与无法识别的行不丢失', () => {
+    const result = grepResultOf(
+      'src/a.ts:3: hit\n\n[100 matches limit reached. Use limit=200 for more]',
+    )
+    expect(result.matchCount).toBe(1)
+    expect(result.notices).toEqual(['100 matches limit reached. Use limit=200 for more'])
+    // 空行加方括号行才当作提示；文本里出现的方括号仍属于结果。
+    expect(grepResultOf('a.ts:1: [x]').notices).toEqual([])
+    expect(grepResultOf('No matches found')).toEqual({
+      files: [],
+      matchCount: 0,
+      unparsed: [],
+      notices: [],
+      empty: true,
+    })
+    expect(grepResultOf(undefined).empty).toBe(true)
+    expect(grepResultOf('').empty).toBe(true)
+    const mixed = grepResultOf('\u001b[32msrc/a.ts:3: hit\u001b[0m\n(unable to read file)')
+    expect(mixed.files[0]?.path).toBe('src/a.ts')
+    expect(mixed.unparsed).toEqual(['(unable to read file)'])
+    expect(mixed.empty).toBe(false)
+  })
+
+  it('详情优先展示上限、字节截断与行截断，原始值仍在其他详情', () => {
+    const truncation = {
+      truncated: true,
+      truncatedBy: 'bytes',
+      outputLines: 40,
+      outputBytes: 2048,
+      totalBytes: 10240,
+      maxBytes: 51200,
+    }
+    const details = grepDetailsOf({
+      matchLimitReached: 100,
+      truncation,
+      linesTruncated: true,
+      vendor: 'grep',
+    })
+    expect(details).toEqual({
+      matchLimitReached: 100,
+      truncation: '已显示 40 行 · 2.0 KB/10 KB · 上限 50 KB',
+      linesTruncated: true,
+      other: { vendor: 'grep', truncation },
+    })
+    expect(grepLimitTextOf(details, [])).toBe(
+      '已达 100 条匹配上限，调大 limit 可查看更多 · 已显示 40 行 · 2.0 KB/10 KB · 上限 50 KB · 部分匹配行已截断，用 read 查看完整内容',
+    )
+    // 非法上限值或非 true 的行截断标记只留在其他详情。
+    expect(grepDetailsOf({ matchLimitReached: '100', linesTruncated: false })).toEqual({
+      other: { matchLimitReached: '100', linesTruncated: false },
+    })
+    expect(grepDetailsOf(undefined)).toEqual({})
+    expect(grepDetailsOf(null)).toEqual({ other: null })
+    // 详情缺失时才回落到 SDK 输出提示。
+    expect(grepLimitTextOf({}, ['100 matches limit reached'])).toBe('100 matches limit reached')
+    expect(grepLimitTextOf({}, [])).toBeUndefined()
+    expect(otherArgumentsOf({ pattern: 'p', limit: 10, path: 'src', marker: 1 }, 'grep')).toEqual({
+      marker: 1,
+    })
+    expect(otherArgumentsOf({ pattern: 'p', limit: 0, context: -1 }, 'grep')).toEqual({
+      limit: 0,
+      context: -1,
+    })
+    expect(otherArgumentsOf({ pattern: 'p', ignoreCase: false }, 'grep')).toBeUndefined()
+  })
+})
+
+describe('find 参数与文件结果', () => {
+  it('pattern 必读，path 不可读时整体回退，limit 只接受正整数', () => {
+    expect(findToolInputOf({ pattern: '*.ts' })).toEqual({ pattern: '*.ts' })
+    expect(findToolInputOf({ pattern: '*.ts', path: 'src', limit: 50 })).toEqual({
+      pattern: '*.ts',
+      path: 'src',
+      limit: 50,
+    })
+    expect(findToolInputOf({ pattern: '*.ts', limit: 0 })).toEqual({ pattern: '*.ts' })
+    expect(findToolInputOf({ pattern: '*.ts', limit: -1, path: '' })).toEqual({
+      pattern: '*.ts',
+      path: '',
+    })
+    expect(findToolInputOf({ pattern: 42 })).toBeUndefined()
+  })
+
+  it('参数摘要与标题范围只展示显式值', () => {
+    expect(findOptionsSummaryOf({ pattern: '*.ts', path: 'src', limit: 20 })).toBe(
+      '路径 src · 最多 20 个结果',
+    )
+    expect(findOptionsSummaryOf({ pattern: '*.ts' })).toBeUndefined()
+    expect(otherArgumentsOf({ pattern: '*.ts', path: 'src', marker: true }, 'find')).toEqual({
+      marker: true,
+    })
+    expect(otherArgumentsOf({ pattern: '*.ts', limit: '20' }, 'find')).toEqual({ limit: '20' })
+  })
+
+  it('按行拆分相对路径，目录尾巴与重复路径归一', () => {
+    const result = findResultOf('src/a.ts\nsrc/nested/\nsrc/a.ts\n\n[1000 results limit reached]')
+    expect(result).toEqual({
+      paths: ['src/a.ts', 'src/nested/', 'src/a.ts'],
+      notices: ['1000 results limit reached'],
+      empty: false,
+    })
+    expect(findResultOf('No files found matching pattern')).toEqual({
+      paths: [],
+      notices: [],
+      empty: true,
+    })
+    // 去重/修剪会篡改 SDK 输出的路径，保留原始行序与空白。
+    expect(findResultOf(' path.ts \n path.ts \n').paths).toEqual([' path.ts ', ' path.ts '])
+    // 不存在末尾空行时，方括号行仍是结果路径而不是提示。
+    expect(findResultOf('a.ts\n[x]').notices).toEqual([])
+    expect(findResultOf(undefined).empty).toBe(true)
+  })
+
+  it('详情优先展示结果上限与字节截断，原始值保留', () => {
+    const truncation = {
+      truncated: true,
+      truncatedBy: 'bytes',
+      outputLines: 12,
+      outputBytes: 4096,
+      totalBytes: 8192,
+      maxBytes: 51200,
+    }
+    const details = findDetailsOf({ resultLimitReached: 1000, truncation, marker: 1 })
+    expect(details).toEqual({
+      resultLimitReached: 1000,
+      truncation: '已显示 12 行 · 4.0 KB/8.0 KB · 上限 50 KB',
+      other: { marker: 1, truncation },
+    })
+    expect(findLimitTextOf(details, [])).toBe(
+      '已达 1000 个结果上限，调大 limit 可查看更多 · 已显示 12 行 · 4.0 KB/8.0 KB · 上限 50 KB',
+    )
+    expect(findDetailsOf({ resultLimitReached: 0 })).toEqual({
+      other: { resultLimitReached: 0 },
+    })
+    expect(findLimitTextOf({}, ['1000 results limit reached'])).toBe('1000 results limit reached')
+    expect(findLimitTextOf({}, [])).toBeUndefined()
   })
 })
 

@@ -1,5 +1,5 @@
 /**
- * read / write / edit / bash / ls 的专门展开内容。
+ * read / write / edit / bash / ls / grep / find 的专门展开内容。
  *
  * 标题由工具行统一生成；这里按固定顺序输出参数内容、执行结果、图片、
  * 子调用摘要与其他未知字段。主要字段不可读时调用方仍使用通用工具展示；
@@ -34,6 +34,20 @@ import {
   type EditToolInput,
   editDetailsOf,
   editToolInputOf,
+  type FindDetails,
+  type FindToolInput,
+  findDetailsOf,
+  findLimitTextOf,
+  findOptionsSummaryOf,
+  findResultOf,
+  findToolInputOf,
+  type GrepDetails,
+  type GrepToolInput,
+  grepDetailsOf,
+  grepLimitTextOf,
+  grepOptionsSummaryOf,
+  grepResultOf,
+  grepToolInputOf,
   type LsDetails,
   type LsToolInput,
   lineCountOf,
@@ -50,6 +64,7 @@ import {
   readRangeDetailOf,
   readRangeSummaryOf,
   readToolInputOf,
+  searchScopeSummaryOf,
   type WriteToolInput,
   writeToolInputOf,
 } from './tool-presentation'
@@ -60,6 +75,8 @@ export type SpecializedToolView =
   | { kind: 'edit'; input: EditToolInput; details: EditDetails }
   | { kind: 'bash'; input: BashToolInput; details: BashDetails }
   | { kind: 'ls'; input: LsToolInput; details: LsDetails }
+  | { kind: 'grep'; input: GrepToolInput; details: GrepDetails }
+  | { kind: 'find'; input: FindToolInput; details: FindDetails }
 
 /** 解析只需要调用名、参数、详情与状态，避免输出增量触发无谓重算。 */
 export type SpecializedToolSource = Pick<
@@ -67,7 +84,7 @@ export type SpecializedToolSource = Pick<
   'toolName' | 'arguments' | 'details' | 'status'
 >
 
-/** 解析内置工具；不是这四种工具或参数形状不符时返回 undefined。 */
+/** 解析内置工具；不是这些工具或参数形状不符时返回 undefined。 */
 export const specializedToolViewOf = (
   part: SpecializedToolSource,
 ): SpecializedToolView | undefined => {
@@ -95,6 +112,14 @@ export const specializedToolViewOf = (
       const input = lsToolInputOf(part.arguments)
       return input ? { kind: 'ls', input, details: lsDetailsOf(part.details) } : undefined
     }
+    case 'grep': {
+      const input = grepToolInputOf(part.arguments)
+      return input ? { kind: 'grep', input, details: grepDetailsOf(part.details) } : undefined
+    }
+    case 'find': {
+      const input = findToolInputOf(part.arguments)
+      return input ? { kind: 'find', input, details: findDetailsOf(part.details) } : undefined
+    }
     default:
       return undefined
   }
@@ -118,6 +143,12 @@ export const specializedToolTitleOf = (
     case 'ls': {
       const meta = lsLimitSummaryOf(view.input)
       return { object: lsTargetOf(view.input), ...(meta === undefined ? {} : { meta }) }
+    }
+    case 'grep':
+    case 'find': {
+      // 模式是查找的主对象；搜索范围作为元数据，默认目录不占宽度。
+      const meta = searchScopeSummaryOf(view.input.path)
+      return { object: view.input.pattern, ...(meta === undefined ? {} : { meta }) }
     }
   }
 }
@@ -556,6 +587,155 @@ function LsToolBody({
   )
 }
 
+/** 参数摘要行：固定 12px 次要文字，长路径与模式允许换行。 */
+function ToolOptionsLine({ text }: { text: string | undefined }) {
+  if (text === undefined) return null
+  return <p className="text-muted-foreground text-xs leading-[18px] break-words">{text}</p>
+}
+
+function GrepToolBody({
+  part,
+  view,
+}: {
+  part: HarnessToolViewPart
+  view: Extract<SpecializedToolView, { kind: 'grep' }>
+}) {
+  const { input, details } = view
+  const output = part.output
+  const error = part.status === 'error'
+  // 展开后才渲染，这里只做一次有界行拆分，不持有额外状态。
+  const result = grepResultOf(output)
+  const limitText = grepLimitTextOf(details, result.notices)
+  return (
+    <>
+      <ToolOptionsLine text={grepOptionsSummaryOf(input)} />
+      {error ? (
+        <p className="text-destructive min-w-0 text-sm leading-[22px] whitespace-pre-wrap break-words">
+          {output && output.length > 0 ? output : <Trans>无输出</Trans>}
+        </p>
+      ) : output !== undefined ? (
+        <ContentBlockFrame
+          title={<Trans>匹配结果</Trans>}
+          meta={`${result.matchCount} 条匹配`}
+          dataSlot="huan-grep-results"
+          actions={<CopyIconButton value={output} label="复制原始输出" />}
+        >
+          {result.empty ? (
+            <p className="text-muted-foreground px-3 pt-2 pb-3 text-sm leading-[22px]">
+              <Trans>无匹配</Trans>
+            </p>
+          ) : (
+            <BlockScroll>
+              <ul className="px-3 pt-2 pb-3 font-mono text-sm leading-[22px]">
+                {result.files.map((file) => (
+                  <li key={file.path} className="min-w-0">
+                    <div className="text-muted-foreground text-xs leading-[18px] break-all">
+                      {file.path}
+                    </div>
+                    <ul>
+                      {file.lines.map((row) => (
+                        <li key={row.line} data-kind={row.kind} className="flex min-w-0 gap-2">
+                          <span className="text-muted-foreground shrink-0 tabular-nums">
+                            {row.line}
+                          </span>
+                          <span
+                            className={
+                              row.kind === 'match'
+                                ? 'text-foreground min-w-0 break-words whitespace-pre-wrap [overflow-wrap:anywhere]'
+                                : 'text-muted-foreground min-w-0 break-words whitespace-pre-wrap [overflow-wrap:anywhere]'
+                            }
+                          >
+                            {row.text.length > 0 ? row.text : ' '}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </BlockScroll>
+          )}
+          {result.unparsed.length > 0 ? (
+            <div className="text-muted-foreground px-3 pb-3 text-xs leading-[18px] whitespace-pre-wrap break-words">
+              {result.unparsed.join('\n')}
+            </div>
+          ) : null}
+        </ContentBlockFrame>
+      ) : part.status === 'running' ? null : (
+        <p className="text-muted-foreground text-sm">
+          <Trans>无输出</Trans>
+        </p>
+      )}
+      {limitText ? (
+        <p className="text-muted-foreground text-xs leading-[18px]">{limitText}</p>
+      ) : null}
+      <ToolImages part={part} />
+      <NestedCallsSummary part={part} />
+      <OtherFields part={part} kind="grep" otherDetails={details.other} />
+    </>
+  )
+}
+
+function FindToolBody({
+  part,
+  view,
+}: {
+  part: HarnessToolViewPart
+  view: Extract<SpecializedToolView, { kind: 'find' }>
+}) {
+  const { input, details } = view
+  const output = part.output
+  const error = part.status === 'error'
+  const result = findResultOf(output)
+  const limitText = findLimitTextOf(details, result.notices)
+  return (
+    <>
+      <ToolOptionsLine text={findOptionsSummaryOf(input)} />
+      {error ? (
+        <p className="text-destructive min-w-0 text-sm leading-[22px] whitespace-pre-wrap break-words">
+          {output && output.length > 0 ? output : <Trans>无输出</Trans>}
+        </p>
+      ) : output !== undefined ? (
+        <ContentBlockFrame
+          title={<Trans>文件结果</Trans>}
+          meta={`${result.paths.length} 个文件`}
+          dataSlot="huan-find-results"
+          actions={<CopyIconButton value={output} label="复制原始输出" />}
+        >
+          {result.empty ? (
+            <p className="text-muted-foreground px-3 pt-2 pb-3 text-sm leading-[22px]">
+              <Trans>无匹配文件</Trans>
+            </p>
+          ) : (
+            <BlockScroll>
+              <ul className="px-3 pt-2 pb-3 font-mono text-sm leading-[22px]">
+                {result.paths.map((path, index) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 按原始输出保留重复路径与顺序
+                  <Fragment key={`${index}:${path}`}>
+                    <li className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {path}
+                    </li>
+                  </Fragment>
+                ))}
+              </ul>
+            </BlockScroll>
+          )}
+        </ContentBlockFrame>
+      ) : part.status === 'running' ? null : (
+        <p className="text-muted-foreground text-sm">
+          <Trans>无输出</Trans>
+        </p>
+      )}
+      {limitText ? (
+        <p className="text-muted-foreground text-xs leading-[18px]">{limitText}</p>
+      ) : null}
+      <ToolImages part={part} />
+      <NestedCallsSummary part={part} />
+      <OtherFields part={part} kind="find" otherDetails={details.other} />
+    </>
+  )
+}
+
 /** 专门工具的展开内容；调用方只在展开时渲染。 */
 export function SpecializedToolBody({
   part,
@@ -577,5 +757,9 @@ export function SpecializedToolBody({
       return <BashToolBody part={part} view={view} />
     case 'ls':
       return <LsToolBody part={part} view={view} />
+    case 'grep':
+      return <GrepToolBody part={part} view={view} />
+    case 'find':
+      return <FindToolBody part={part} view={view} />
   }
 }

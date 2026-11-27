@@ -40,9 +40,11 @@
 
 主 agent review 后修复深色主题目录文字对比度及窄屏文件名换行，使用稳定条目名作为 React key。验收通过：聊天组件单测 81 项，Harness app/server/e2e 类型检查，定向 Biome，消息流 Chromium 6 条。截图由主 agent 读取：浅色/深色及 640px 窄屏均可辨认，页面无横向溢出。390px 下现有固定侧栏已挤压主内容，该宽度不作为本次验收目标。全仓测试/build 未运行。
 
-### B. `grep` / `find`
+### B. `grep` / `find`（✅ 实施完成）
 
 依据 Pi SDK 1.4.0 schema 与结果实际形状呈现模式、路径过滤、匹配文件/行号/文本和截断状态。保留活动组折叠逻辑与未知字段回退；增加解析及消息流验收。
+
+grep 展示匹配/上下文行、文件和行号，find 保留 SDK 输出的相对路径顺序；两者显示参数摘要、结果数量、上限/截断、错误及原始输出复制。主 agent review 修正 find 结果去重与路径空白丢失，回归覆盖重复路径与空白路径。验收通过：聊天组件单测 93 项、Harness app/server/e2e 类型检查、定向 Biome、消息流 Chromium 8 条；主 agent 读取 grep 浅色/深色/640px 窄屏及 find 浅色截图。全仓测试/build 未运行。
 
 ### C. `todo` / `ask_user_question`
 

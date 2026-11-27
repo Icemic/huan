@@ -1,8 +1,8 @@
 /**
  * 工具与 Thinking 过程展示：官方 Trace 单层折叠。
  *
- * read / write / edit / bash / ls 使用专门内容与标题；其他工具、损坏参数与
- * 扩展工具保留通用参数/输出 JSON 回退。工具参数、输出、图片、子调用摘要
+ * read / write / edit / bash / ls / grep / find 使用专门内容与标题；其他工具、
+ * 损坏参数与扩展工具保留通用参数/输出 JSON 回退。工具参数、输出、图片、子调用摘要
  * 和父子执行都在同一折叠内；等待交互的摘要留在折叠外，应答入口统一由
  * 输入区上方的 Host UI 请求区提供，避免同一请求出现两个答案入口。错误
  * 默认展开，运行中显示 shimmer 状态。
@@ -16,9 +16,11 @@ import { Trans } from '@lingui/react/macro'
 import {
   FileOutputIcon,
   FilePenLineIcon,
+  FileSearchIcon,
   FileTextIcon,
   FolderIcon,
   Loader2Icon,
+  SearchIcon,
   TerminalIcon,
   WrenchIcon,
 } from 'lucide-react'
@@ -201,6 +203,10 @@ function SpecializedToolIcon({ view }: { view: SpecializedToolView }) {
       return <TerminalIcon />
     case 'ls':
       return <FolderIcon />
+    case 'grep':
+      return <SearchIcon />
+    case 'find':
+      return <FileSearchIcon />
   }
 }
 
@@ -216,6 +222,10 @@ function SpecializedAction({ view }: { view: SpecializedToolView }) {
       return <Trans>执行</Trans>
     case 'ls':
       return <Trans>列出</Trans>
+    case 'grep':
+      return <Trans>搜索</Trans>
+    case 'find':
+      return <Trans>查找</Trans>
   }
 }
 
@@ -349,11 +359,12 @@ function GenericTitleLine({
 }
 
 /**
- * 专门工具是否存在可展开内容；read 与 ls 在运行中且尚无结果、
- * 也没有其他可展示内容时不显示空折叠。此判断不解析大段文本，只检查字段是否存在。
+ * 专门工具是否存在可展开内容；运行中且尚无结果、也没有其他可展示内容时
+ * 不显示空折叠。此判断不解析大段文本，只检查字段是否存在。
  */
 const specializedHasBody = (part: HarnessToolViewPart, view: SpecializedToolView): boolean => {
-  if (view.kind !== 'read' && view.kind !== 'ls') return true
+  // 写/改/命令类工具的参数本身就是可展示内容，任何时候都有折叠正文。
+  if (view.kind === 'write' || view.kind === 'edit' || view.kind === 'bash') return true
   return (
     part.output !== undefined ||
     part.status !== 'running' ||
