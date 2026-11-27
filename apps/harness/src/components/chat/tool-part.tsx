@@ -1,11 +1,11 @@
 /**
  * 工具与 Thinking 过程展示：官方 Trace 单层折叠。
  *
- * read / write / edit / bash / ls / grep / find 使用专门内容与标题；其他工具、
- * 损坏参数与扩展工具保留通用参数/输出 JSON 回退。工具参数、输出、图片、子调用摘要
- * 和父子执行都在同一折叠内；等待交互的摘要留在折叠外，应答入口统一由
- * 输入区上方的 Host UI 请求区提供，避免同一请求出现两个答案入口。错误
- * 默认展开，运行中显示 shimmer 状态。
+ * read / write / edit / bash / ls / grep / find / todo / ask_user_question 使用专门内容与标题；
+ * 其他工具、损坏参数与扩展工具保留通用参数/输出 JSON 回退。工具参数、输出、
+ * 图片、子调用摘要和父子执行都在同一折叠内；等待交互的摘要留在折叠外，应答
+ * 入口统一由输入区上方的 Host UI 请求区提供，避免同一请求出现两个答案入口。
+ * 错误默认展开，运行中显示 shimmer 状态。
  */
 
 import type { HarnessSubagentDetails, HarnessSubagentTask } from '@huan/protocol'
@@ -19,7 +19,9 @@ import {
   FileSearchIcon,
   FileTextIcon,
   FolderIcon,
+  ListTodoIcon,
   Loader2Icon,
+  MessageCircleQuestionIcon,
   SearchIcon,
   TerminalIcon,
   WrenchIcon,
@@ -51,6 +53,7 @@ import { partOpenOf } from '@/state/chat-store'
 import { HighlightedCodeContent } from './highlighted-code'
 import { activityErrorTextOf, thinkingTitleOf } from './message-activity'
 import {
+  otherArgumentsToolOf,
   SpecializedToolBody,
   type SpecializedToolView,
   specializedHasAttachments,
@@ -58,7 +61,7 @@ import {
   specializedToolViewOf,
 } from './specialized-tool-parts'
 import { NestedCallsSummary, ToolImages } from './tool-attachments'
-import { otherArgumentsOf } from './tool-presentation'
+import { otherArgumentsOf, type TodoToolAction } from './tool-presentation'
 
 export interface ToolNode {
   key: string
@@ -207,6 +210,28 @@ function SpecializedToolIcon({ view }: { view: SpecializedToolView }) {
       return <SearchIcon />
     case 'find':
       return <FileSearchIcon />
+    case 'todo':
+      return <ListTodoIcon />
+    case 'questionnaire':
+      return <MessageCircleQuestionIcon />
+  }
+}
+
+/** todo 的动作词随参数变化，其余专门工具按类型固定。 */
+function TodoActionLabel({ action }: { action: TodoToolAction }) {
+  switch (action) {
+    case 'create':
+      return <Trans>创建</Trans>
+    case 'update':
+      return <Trans>更新</Trans>
+    case 'list':
+      return <Trans>列出</Trans>
+    case 'get':
+      return <Trans>查看</Trans>
+    case 'delete':
+      return <Trans>删除</Trans>
+    case 'clear':
+      return <Trans>清空</Trans>
   }
 }
 
@@ -226,6 +251,10 @@ function SpecializedAction({ view }: { view: SpecializedToolView }) {
       return <Trans>搜索</Trans>
     case 'find':
       return <Trans>查找</Trans>
+    case 'todo':
+      return <TodoActionLabel action={view.input.action} />
+    case 'questionnaire':
+      return <Trans>提问</Trans>
   }
 }
 
@@ -359,17 +388,29 @@ function GenericTitleLine({
 }
 
 /**
- * 专门工具是否存在可展开内容；运行中且尚无结果、也没有其他可展示内容时
- * 不显示空折叠。此判断不解析大段文本，只检查字段是否存在。
+ * 专门工具是否存在可展开内容；read、ls 在运行中且尚无结果时不显示空折叠，
+ * 问卷只在等待作答或已有结果时展开。此判断不解析大段文本，只检查字段是否存在。
  */
-const specializedHasBody = (part: HarnessToolViewPart, view: SpecializedToolView): boolean => {
-  // 写/改/命令类工具的参数本身就是可展示内容，任何时候都有折叠正文。
-  if (view.kind === 'write' || view.kind === 'edit' || view.kind === 'bash') return true
+const specializedHasBody = (
+  part: HarnessToolViewPart,
+  view: SpecializedToolView,
+  pending: boolean,
+): boolean => {
+  // 写/改/命令与 todo 的参数本身就是可展示内容，任何时候都有折叠正文。
+  if (
+    view.kind === 'write' ||
+    view.kind === 'edit' ||
+    view.kind === 'bash' ||
+    view.kind === 'todo'
+  ) {
+    return true
+  }
+  if (view.kind === 'questionnaire' && pending) return true
   return (
     part.output !== undefined ||
     part.status !== 'running' ||
     specializedHasAttachments(part) ||
-    otherArgumentsOf(part.arguments, view.kind) !== undefined ||
+    otherArgumentsOf(part.arguments, otherArgumentsToolOf(view.kind)) !== undefined ||
     Object.keys(view.details).length > 0
   )
 }
@@ -425,7 +466,7 @@ function ToolNodeView({
   )
   const hasDetails = argumentsText.length > 0 || part.details !== undefined
   const hasBody = special
-    ? specializedHasBody(part, special) || node.children.length > 0
+    ? specializedHasBody(part, special, pending) || node.children.length > 0
     : subagent !== undefined ||
       hasDetails ||
       part.output !== undefined ||
@@ -473,7 +514,7 @@ function ToolNodeView({
                 </p>
               ) : null}
               {special ? (
-                <SpecializedToolBody part={part} view={special} storeKey={key} />
+                <SpecializedToolBody part={part} view={special} storeKey={key} pending={pending} />
               ) : subagent !== undefined ? (
                 <SubagentToolBody part={part} details={subagent} />
               ) : (

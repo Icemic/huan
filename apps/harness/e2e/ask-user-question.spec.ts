@@ -42,9 +42,12 @@ const card = (page: import('@playwright/test').Page) =>
 const progress = (page: import('@playwright/test').Page) =>
   card(page).locator('[data-slot="huan-questionnaire-progress"]')
 
-/** 展开指定工具的结果区（通用工具卡片默认收起）。 */
+/** 展开指定工具的结果区（工具卡片默认收起）；按工具名定位，不再依赖标题文案。 */
 async function expandTool(page: import('@playwright/test').Page, toolName: string) {
-  const row = page.locator('[data-slot="huan-tool-part"]').filter({ hasText: toolName }).last()
+  const row = page
+    .locator('[data-slot="huan-tool-part"]')
+    .filter({ has: page.locator(`[data-tool-name="${toolName}"]`) })
+    .last()
   await row.getByRole('button').first().click()
   return row
 }

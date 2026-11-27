@@ -1,11 +1,13 @@
 /**
- * read / write / edit / bash / ls / grep / find 的专门展开内容。
+ * read / write / edit / bash / ls / grep / find / todo / ask_user_question 的专门展开内容。
  *
  * 标题由工具行统一生成；这里按固定顺序输出参数内容、执行结果、图片、
  * 子调用摘要与其他未知字段。主要字段不可读时调用方仍使用通用工具展示；
- * 可选元数据不可用只影响自身展示，原始值保留在其他参数。
+ * 可选元数据不可用只影响自身展示，原始值保留在其他参数。todo 与问卷只展示
+ * 本次调用涉及的变化与问答记录，不复制清单面板或答题表单。
  */
 
+import type { HarnessTodoStatus } from '@huan/protocol'
 import type { HarnessToolViewPart } from '@huan/react'
 import { Trans } from '@lingui/react/macro'
 import { Fragment } from 'react'
@@ -58,6 +60,13 @@ import {
   lsTargetOf,
   lsToolInputOf,
   otherArgumentsOf,
+  type QuestionnaireSummaryRow,
+  type QuestionnaireToolDetails,
+  type QuestionnaireToolInput,
+  questionnaireSummaryOf,
+  questionnaireToolDetailsOf,
+  questionnaireToolInputOf,
+  questionnaireToolTitleOf,
   type ReadDetails,
   type ReadToolInput,
   readDetailsOf,
@@ -65,6 +74,14 @@ import {
   readRangeSummaryOf,
   readToolInputOf,
   searchScopeSummaryOf,
+  type TodoSummary,
+  type TodoToolDetails,
+  type TodoToolInput,
+  todoStatusTextOf,
+  todoSummaryOf,
+  todoToolDetailsOf,
+  todoToolInputOf,
+  todoToolTitleOf,
   type WriteToolInput,
   writeToolInputOf,
 } from './tool-presentation'
@@ -77,6 +94,8 @@ export type SpecializedToolView =
   | { kind: 'ls'; input: LsToolInput; details: LsDetails }
   | { kind: 'grep'; input: GrepToolInput; details: GrepDetails }
   | { kind: 'find'; input: FindToolInput; details: FindDetails }
+  | { kind: 'todo'; input: TodoToolInput; details: TodoToolDetails }
+  | { kind: 'questionnaire'; input: QuestionnaireToolInput; details: QuestionnaireToolDetails }
 
 /** 解析只需要调用名、参数、详情与状态，避免输出增量触发无谓重算。 */
 export type SpecializedToolSource = Pick<
@@ -120,6 +139,16 @@ export const specializedToolViewOf = (
       const input = findToolInputOf(part.arguments)
       return input ? { kind: 'find', input, details: findDetailsOf(part.details) } : undefined
     }
+    case 'todo': {
+      const input = todoToolInputOf(part.arguments)
+      return input ? { kind: 'todo', input, details: todoToolDetailsOf(part.details) } : undefined
+    }
+    case 'ask_user_question': {
+      const input = questionnaireToolInputOf(part.arguments)
+      return input
+        ? { kind: 'questionnaire', input, details: questionnaireToolDetailsOf(part.details) }
+        : undefined
+    }
     default:
       return undefined
   }
@@ -150,12 +179,21 @@ export const specializedToolTitleOf = (
       const meta = searchScopeSummaryOf(view.input.path)
       return { object: view.input.pattern, ...(meta === undefined ? {} : { meta }) }
     }
+    case 'todo':
+      return todoToolTitleOf(view.input, view.details)
+    case 'questionnaire':
+      return questionnaireToolTitleOf(view.input, view.details)
   }
 }
 
 /** 只看展开时需要渲染图片或嵌套等附加内容；不解析大段文本。 */
 export const specializedHasAttachments = (part: HarnessToolViewPart): boolean =>
   (part.outputImages?.length ?? 0) > 0 || (part.nestedCalls?.calls.length ?? 0) > 0
+
+/** 展示类型 → 实际工具名；问卷的展示类型与工具名不同。 */
+export const otherArgumentsToolOf = (
+  kind: SpecializedToolView['kind'],
+): Parameters<typeof otherArgumentsOf>[1] => (kind === 'questionnaire' ? 'ask_user_question' : kind)
 
 function OtherFields({
   part,
@@ -166,7 +204,7 @@ function OtherFields({
   kind: SpecializedToolView['kind']
   otherDetails: unknown
 }) {
-  const otherArguments = otherArgumentsOf(part.arguments, kind)
+  const otherArguments = otherArgumentsOf(part.arguments, otherArgumentsToolOf(kind))
   return (
     <>
       {otherArguments === undefined ? null : (
@@ -736,15 +774,228 @@ function FindToolBody({
   )
 }
 
+/** 任务状态小字；与输入区进度面板用词一致，只用于本次调用涉及的条目。 */
+function TodoStatusLabel({ status }: { status: HarnessTodoStatus }) {
+  return <span className="text-muted-foreground shrink-0 text-xs">{todoStatusTextOf(status)}</span>
+}
+
+/** 逐项变化：ID、标题、进行中文案与状态；不是可编辑清单。 */
+function TodoSummaryList({ summary }: { summary: TodoSummary }) {
+  if (summary.rows.length === 0) return null
+  // 同一调用内条目按参数顺序排列，可能出现重复标题：键里保留序号。
+  const rows = summary.rows.map((row, index) => ({
+    row,
+    key: `${index}:${row.id ?? row.subject ?? ''}`,
+  }))
+  return (
+    <ul data-slot="huan-todo-tool-changes" className="flex flex-col gap-1">
+      {rows.map(({ row, key }) => (
+        <li
+          key={key}
+          data-kind={row.kind}
+          data-status={row.status}
+          className="flex min-w-0 items-start gap-2 text-sm leading-[22px]"
+        >
+          <span className="text-muted-foreground shrink-0 text-xs leading-[22px] tabular-nums">
+            {row.id === undefined ? '·' : `#${row.id}`}
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            {row.subject ? (
+              <span className="break-words whitespace-pre-wrap">{row.subject}</span>
+            ) : null}
+            {row.activeForm && row.status === 'in_progress' ? (
+              <span className="text-muted-foreground text-xs leading-[18px] break-words whitespace-pre-wrap">
+                {row.activeForm}
+              </span>
+            ) : null}
+          </span>
+          {row.status === undefined ? null : <TodoStatusLabel status={row.status} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function TodoToolBody({
+  part,
+  view,
+}: {
+  part: HarnessToolViewPart
+  view: Extract<SpecializedToolView, { kind: 'todo' }>
+}) {
+  const { input, details } = view
+  const output = part.output
+  const error = part.status === 'error'
+  const summary = todoSummaryOf(input, details, {
+    running: part.status === 'running',
+    failed: error,
+  })
+  return (
+    <div
+      data-slot="huan-todo-tool"
+      data-action={input.action}
+      className="flex min-w-0 flex-col gap-1.5"
+    >
+      <div className="text-muted-foreground flex min-w-0 items-start gap-2 text-xs leading-[18px]">
+        <span className="min-w-0 flex-1 break-words">{summary.request}</span>
+        {output ? (
+          <CopyIconButton value={output} label="复制工具输出" className="shrink-0" />
+        ) : null}
+      </div>
+      {error ? (
+        <p className="text-destructive min-w-0 text-sm leading-[22px] whitespace-pre-wrap break-words">
+          {output && output.length > 0 ? output : <Trans>无输出</Trans>}
+        </p>
+      ) : (
+        <>
+          <TodoSummaryList summary={summary} />
+          {summary.counts ? (
+            <p
+              data-slot="huan-todo-tool-counts"
+              className="text-muted-foreground text-xs leading-[18px]"
+            >
+              <Trans>调用时</Trans> {summary.counts.total} 项
+              {summary.counts.completed > 0 ? ` · ${summary.counts.completed} 项已完成` : null}
+              {summary.counts.inProgress > 0 ? ` · ${summary.counts.inProgress} 项进行中` : null}
+            </p>
+          ) : null}
+          {summary.note ? (
+            <p className="text-muted-foreground text-xs leading-[18px]">{summary.note}</p>
+          ) : null}
+        </>
+      )}
+      <ToolImages part={part} />
+      <NestedCallsSummary part={part} />
+      <OtherFields part={part} kind="todo" otherDetails={details.other} />
+    </div>
+  )
+}
+
+/** 单题问答：题干与回答摘要；不含任何输入控件。 */
+function QuestionnaireRowView({
+  row,
+  answered,
+}: {
+  row: QuestionnaireSummaryRow
+  answered: boolean
+}) {
+  const hasAnswer = row.optionLabels.length > 0 || row.text !== undefined
+  return (
+    <li data-question-id={row.questionId} className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-muted-foreground text-xs leading-[18px]">{row.header}</span>
+      <span className="text-sm leading-[22px] break-words whitespace-pre-wrap">{row.question}</span>
+      {row.optionLabels.length > 0 ? (
+        <span className="text-sm leading-[22px] break-words whitespace-pre-wrap">
+          <span className="text-muted-foreground">
+            <Trans>选择</Trans>：
+          </span>
+          {row.optionLabels.join('、')}
+        </span>
+      ) : null}
+      {row.text !== undefined ? (
+        <span className="text-sm leading-[22px] break-words whitespace-pre-wrap">
+          <span className="text-muted-foreground">
+            <Trans>文字</Trans>：
+          </span>
+          {row.text}
+        </span>
+      ) : null}
+      {answered && !hasAnswer ? (
+        <span className="text-muted-foreground text-xs leading-[18px]">
+          <Trans>未回答</Trans>
+        </span>
+      ) : null}
+    </li>
+  )
+}
+
+function QuestionnaireToolBody({
+  part,
+  view,
+  pending,
+}: {
+  part: HarnessToolViewPart
+  view: Extract<SpecializedToolView, { kind: 'questionnaire' }>
+  pending: boolean
+}) {
+  const { input, details } = view
+  const output = part.output
+  const error = part.status === 'error'
+  const summary = questionnaireSummaryOf(input, details)
+  const status = details.status
+  return (
+    <div
+      data-slot="huan-questionnaire-tool"
+      data-tool-call-id={part.toolCallId}
+      data-questionnaire-status={status ?? (part.status === 'running' ? 'pending' : 'unknown')}
+      className="flex min-w-0 flex-col gap-1.5"
+    >
+      {pending ? (
+        // 只指向输入区上方的待答问卷，不复制题目或答题控件。
+        <p className="text-muted-foreground text-xs leading-[18px]">
+          <Trans>在输入区上方的问卷中作答</Trans>
+        </p>
+      ) : error ? (
+        <p className="text-destructive min-w-0 text-sm leading-[22px] whitespace-pre-wrap break-words">
+          {output && output.length > 0 ? output : <Trans>无输出</Trans>}
+        </p>
+      ) : (
+        <>
+          {status === 'declined' ? (
+            <p className="text-muted-foreground text-xs leading-[18px]">
+              <Trans>用户选择不回答</Trans>
+            </p>
+          ) : null}
+          {status === 'cancelled' ? (
+            // 取消原因由工具结果正文给出（如运行被停止），没有正文时才用通用说法。
+            <p className="text-muted-foreground text-xs leading-[18px] break-words whitespace-pre-wrap">
+              {output && output.length > 0 ? output : <Trans>问卷未完成</Trans>}
+            </p>
+          ) : null}
+          {status === undefined && part.status === 'complete' ? (
+            <p className="text-muted-foreground text-xs leading-[18px]">
+              <Trans>结果详情不可读</Trans>
+            </p>
+          ) : null}
+          {summary.rows.length > 0 ? (
+            <ul
+              data-slot="huan-questionnaire-tool-questions"
+              className="flex min-w-0 flex-col gap-2"
+            >
+              {summary.rows.map((row) => (
+                <QuestionnaireRowView
+                  key={row.questionId}
+                  row={row}
+                  answered={status === 'answered'}
+                />
+              ))}
+            </ul>
+          ) : null}
+        </>
+      )}
+      {output ? (
+        <div className="flex justify-end">
+          <CopyIconButton value={output} label="复制工具输出" />
+        </div>
+      ) : null}
+      <ToolImages part={part} />
+      <NestedCallsSummary part={part} />
+      <OtherFields part={part} kind="questionnaire" otherDetails={details.other} />
+    </div>
+  )
+}
+
 /** 专门工具的展开内容；调用方只在展开时渲染。 */
 export function SpecializedToolBody({
   part,
   view,
   storeKey,
+  pending,
 }: {
   part: HarnessToolViewPart
   view: SpecializedToolView
   storeKey: string
+  pending: boolean
 }) {
   switch (view.kind) {
     case 'read':
@@ -761,5 +1012,9 @@ export function SpecializedToolBody({
       return <GrepToolBody part={part} view={view} />
     case 'find':
       return <FindToolBody part={part} view={view} />
+    case 'todo':
+      return <TodoToolBody part={part} view={view} />
+    case 'questionnaire':
+      return <QuestionnaireToolBody part={part} view={view} pending={pending} />
   }
 }

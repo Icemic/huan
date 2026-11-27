@@ -1,3 +1,4 @@
+import type { HarnessQuestion, HarnessTodoState } from '@huan/protocol'
 import { describe, expect, it } from 'vitest'
 import {
   bashDetailsOf,
@@ -25,6 +26,10 @@ import {
   lsTargetOf,
   lsToolInputOf,
   otherArgumentsOf,
+  questionnaireSummaryOf,
+  questionnaireToolDetailsOf,
+  questionnaireToolInputOf,
+  questionnaireToolTitleOf,
   readDetailsOf,
   readRangeDetailOf,
   readRangeSummaryOf,
@@ -32,6 +37,10 @@ import {
   searchScopeSummaryOf,
   shellExitLabelOf,
   shellPlainText,
+  todoSummaryOf,
+  todoToolDetailsOf,
+  todoToolInputOf,
+  todoToolTitleOf,
   truncationTextOf,
   writeToolInputOf,
 } from './tool-presentation'
@@ -865,5 +874,269 @@ describe('工具详情映射', () => {
         lastLinePartial: true,
       }),
     ).toBe('末行不完整')
+  })
+})
+
+describe('todo 参数、详情与摘要', () => {
+  const state: HarnessTodoState = {
+    version: 1,
+    nextId: 5,
+    tasks: [
+      { id: 1, subject: '读协议层', status: 'completed' },
+      { id: 2, subject: '读协议层', status: 'pending' },
+      { id: 3, subject: '读协议层', status: 'pending' },
+      { id: 4, subject: '接入工具', activeForm: '正在接入', status: 'pending' },
+    ],
+  }
+
+  it('解析动作与可选任务字段，非法值留给其他参数', () => {
+    expect(todoToolInputOf({ action: 'create', subject: '单项' })).toEqual({
+      action: 'create',
+      subject: '单项',
+    })
+    expect(
+      todoToolInputOf({
+        action: 'create',
+        tasks: [{ subject: 'A' }, { subject: 'B', activeForm: '正在 B' }],
+      }),
+    ).toEqual({
+      action: 'create',
+      tasks: [{ subject: 'A' }, { subject: 'B', activeForm: '正在 B' }],
+    })
+    expect(todoToolInputOf({ action: 'bogus' })).toBeUndefined()
+    expect(todoToolInputOf({ action: 'update', id: 0, status: 'unknown', subject: '' })).toEqual({
+      action: 'update',
+    })
+    // 批次里出现畸形项时整体不解析，避免只展示一部分创建请求。
+    expect(
+      todoToolInputOf({ action: 'create', tasks: [{ subject: 'A' }, { subject: 1 }] }),
+    ).toEqual({
+      action: 'create',
+    })
+  })
+
+  it('详情只采用通过协议校验的结果清单', () => {
+    expect(todoToolDetailsOf({ action: 'create', todo: state })).toEqual({
+      action: 'create',
+      state,
+    })
+    const broken = { version: 1, nextId: 2, tasks: [{ id: 1, subject: 'A', status: 'done' }] }
+    expect(todoToolDetailsOf({ action: 'update', todo: broken })).toEqual({
+      action: 'update',
+      other: { todo: broken },
+    })
+    expect(todoToolDetailsOf('raw')).toEqual({ other: 'raw' })
+    expect(todoToolDetailsOf(undefined)).toEqual({})
+  })
+
+  it('创建摘要按结果尾段顺序匹配 ID，不混淆同名任务', () => {
+    const input = todoToolInputOf({
+      action: 'create',
+      tasks: [{ subject: '读协议层' }, { subject: '接入工具', activeForm: '正在接入' }],
+    })
+    if (!input) throw new Error('todo 参数应有效')
+    expect(todoToolTitleOf(input, { state })).toEqual({ object: '读协议层', meta: '2 项' })
+    const summary = todoSummaryOf(input, { state })
+    expect(summary.request).toBe('创建 2 项任务')
+    // 同标题历史项存在时，采用结果末尾新增的两项。
+    expect(summary.rows).toEqual([
+      { kind: 'created', subject: '读协议层', id: 3, status: 'pending' },
+      { kind: 'created', subject: '接入工具', activeForm: '正在接入', id: 4, status: 'pending' },
+    ])
+    const duplicateInput = todoToolInputOf({
+      action: 'create',
+      tasks: [{ subject: ' 同名 ' }, { subject: '同名' }],
+    })
+    if (!duplicateInput) throw new Error('todo 参数应有效')
+    const duplicateState: HarnessTodoState = {
+      ...state,
+      tasks: state.tasks.map((task) =>
+        task.id >= 3 ? { id: task.id, subject: '同名', status: 'pending' } : task,
+      ),
+    }
+    expect(
+      todoSummaryOf(duplicateInput, { state: duplicateState }).rows.map((row) => row.id),
+    ).toEqual([3, 4])
+    expect(
+      todoSummaryOf(input, { state: { ...state, tasks: state.tasks.slice(0, 3) } }).rows,
+    ).toEqual([
+      { kind: 'created', subject: '读协议层' },
+      { kind: 'created', subject: '接入工具', activeForm: '正在接入' },
+    ])
+  })
+
+  it('运行中与失败只保留请求行，不声称已改动', () => {
+    const input = todoToolInputOf({ action: 'update', id: 2, status: 'completed' })
+    if (!input) throw new Error('todo 参数应有效')
+    const running = todoSummaryOf(input, {}, { running: true })
+    expect(running.rows).toEqual([])
+    expect(running.request).toBe('更新 #2')
+    const failed = todoSummaryOf(input, { state }, { failed: true })
+    expect(failed.rows).toEqual([])
+  })
+
+  it('更新、查看与删除只给出本次涉及的任务', () => {
+    const update = todoToolInputOf({ action: 'update', id: 4, status: 'completed' })
+    const get = todoToolInputOf({ action: 'get', id: 1 })
+    const remove = todoToolInputOf({ action: 'delete', id: 2 })
+    if (!update || !get || !remove) throw new Error('todo 参数应有效')
+    // 结果详情是更新后的清单：本次目标取结果中的状态，不另建清单视图。
+    const updatedState = {
+      ...state,
+      tasks: state.tasks.map((task) =>
+        task.id === 4 ? { ...task, status: 'completed' as const } : task,
+      ),
+    }
+    const updateSummary = todoSummaryOf(update, { state: updatedState })
+    expect(updateSummary.meta).toBe('已完成')
+    expect(updateSummary.rows).toEqual([
+      { kind: 'updated', id: 4, subject: '接入工具', activeForm: '正在接入', status: 'completed' },
+    ])
+    expect(todoSummaryOf(get, { state }).rows).toEqual([
+      { kind: 'shown', id: 1, subject: '读协议层', status: 'completed' },
+    ])
+    expect(todoSummaryOf(remove, { state }).rows).toEqual([{ kind: 'removed', id: 2 }])
+    const updateWithoutId = todoToolInputOf({ action: 'update' })
+    if (!updateWithoutId) throw new Error('todo 参数应有效')
+    expect(todoSummaryOf(updateWithoutId, { state }).rows).toEqual([])
+  })
+
+  it('清空给出结果结论，列出只给调用时计数', () => {
+    const empty: HarnessTodoState = { version: 1, nextId: 5, tasks: [] }
+    const clear = todoToolInputOf({ action: 'clear' })
+    if (!clear) throw new Error('todo 参数应有效')
+    expect(todoSummaryOf(clear, { state: empty }).note).toBe('清单已清空')
+    expect(todoSummaryOf(clear, {}).note).toBeUndefined()
+
+    const list = todoToolInputOf({ action: 'list' })
+    if (!list) throw new Error('todo 参数应有效')
+    const listSummary = todoSummaryOf(list, { state })
+    expect(listSummary.object).toBe('全部任务')
+    expect(listSummary.rows).toEqual([])
+    expect(listSummary.counts).toEqual({ total: 4, completed: 1, inProgress: 0 })
+  })
+
+  it('其他参数只排除已采用的字段', () => {
+    expect(
+      otherArgumentsOf({ action: 'update', id: 2, status: 'completed' }, 'todo'),
+    ).toBeUndefined()
+    expect(otherArgumentsOf({ action: 'update', id: 0, status: 'done' }, 'todo')).toEqual({
+      id: 0,
+      status: 'done',
+    })
+    const tasks = [{ subject: 'A' }, { subject: null }]
+    expect(otherArgumentsOf({ action: 'create', tasks }, 'todo')).toEqual({ tasks })
+  })
+})
+
+describe('ask_user_question 参数、详情与摘要', () => {
+  const questions: HarnessQuestion[] = [
+    {
+      id: 'scope',
+      header: '范围',
+      question: '改动覆盖哪些模块？',
+      kind: 'single',
+      options: [
+        { id: 'core', label: 'core', description: '运行时与宿主' },
+        { id: 'ui', label: 'ui' },
+      ],
+    },
+    { id: 'notes', header: '备注', question: '还有什么要补充的？', kind: 'text' },
+  ]
+
+  it('标题与题目结构都可读才解析', () => {
+    expect(questionnaireToolInputOf({ title: '  确认范围  ', questions })).toEqual({
+      title: '确认范围',
+      questions,
+    })
+    expect(questionnaireToolInputOf({ title: '   ', questions })).toBeUndefined()
+    expect(questionnaireToolInputOf({ title: 'T', questions: [] })).toBeUndefined()
+    expect(
+      questionnaireToolInputOf({ title: 'T', questions: [questions[0], questions[0]] }),
+    ).toBeUndefined()
+  })
+
+  it('详情分别校验状态、题目与回答，损坏字段留在其他详情', () => {
+    const answers = [
+      { questionId: 'scope', optionIds: ['ui'] },
+      { questionId: 'notes', text: '没有' },
+    ]
+    expect(
+      questionnaireToolDetailsOf({ title: '确认范围', status: 'answered', questions, answers }),
+    ).toEqual({ title: '确认范围', status: 'answered', questions, answers })
+    expect(questionnaireToolDetailsOf({ status: 'unknown' })).toEqual({
+      other: { status: 'unknown' },
+    })
+    expect(
+      questionnaireToolDetailsOf({ status: 'declined', answers: [{ questionId: 'scope' }] }),
+    ).toEqual({ status: 'declined', other: { answers: [{ questionId: 'scope' }] } })
+    expect(questionnaireToolDetailsOf(undefined)).toEqual({})
+  })
+
+  it('回答按题目还原选项标签，未知 ID 保留原值', () => {
+    const input = questionnaireToolInputOf({ title: '确认范围', questions })
+    if (!input) throw new Error('问卷参数应有效')
+    const details = questionnaireToolDetailsOf({
+      status: 'answered',
+      questions,
+      answers: [
+        { questionId: 'scope', optionIds: ['ui', 'unknown'] },
+        { questionId: 'notes', text: '补充说明' },
+      ],
+    })
+    const summary = questionnaireSummaryOf(input, details)
+    expect(summary.questionCount).toBe(2)
+    expect(summary.rows[0]).toEqual({
+      questionId: 'scope',
+      header: '范围',
+      question: '改动覆盖哪些模块？',
+      optionLabels: ['ui', 'unknown'],
+    })
+    expect(summary.rows[1]).toEqual({
+      questionId: 'notes',
+      header: '备注',
+      question: '还有什么要补充的？',
+      optionLabels: [],
+      text: '补充说明',
+    })
+  })
+
+  it('拒答、取消与运行中不生成回答摘要', () => {
+    const input = questionnaireToolInputOf({ title: '确认范围', questions })
+    if (!input) throw new Error('问卷参数应有效')
+    for (const status of ['declined', 'cancelled'] as const) {
+      const summary = questionnaireSummaryOf(
+        input,
+        questionnaireToolDetailsOf({ status, questions }),
+      )
+      expect(summary.rows).toHaveLength(2)
+      expect(
+        summary.rows.every((row) => row.optionLabels.length === 0 && row.text === undefined),
+      ).toBe(true)
+    }
+    expect(questionnaireSummaryOf(input, {}).rows).toHaveLength(2)
+  })
+
+  it('标题与题数优先采用结果记录，缺失时回退参数', () => {
+    const input = questionnaireToolInputOf({ title: '参数标题', questions })
+    if (!input) throw new Error('问卷参数应有效')
+    expect(questionnaireToolTitleOf(input, {})).toEqual({ object: '参数标题', meta: '2 题' })
+    const first = questions[0]
+    if (!first) throw new Error('题目应存在')
+    expect(questionnaireToolTitleOf(input, { title: '记录标题', questions: [first] })).toEqual({
+      object: '记录标题',
+      meta: '1 题',
+    })
+  })
+
+  it('其他参数只排除已采用的标题与题目', () => {
+    expect(otherArgumentsOf({ title: 'T', questions }, 'ask_user_question')).toBeUndefined()
+    expect(otherArgumentsOf({ title: 'T', questions, extra: 1 }, 'ask_user_question')).toEqual({
+      extra: 1,
+    })
+    expect(otherArgumentsOf({ title: ' ', questions: [] }, 'ask_user_question')).toEqual({
+      title: ' ',
+      questions: [],
+    })
   })
 })

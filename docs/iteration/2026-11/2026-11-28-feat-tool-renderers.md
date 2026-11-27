@@ -46,9 +46,11 @@
 
 grep 展示匹配/上下文行、文件和行号，find 保留 SDK 输出的相对路径顺序；两者显示参数摘要、结果数量、上限/截断、错误及原始输出复制。主 agent review 修正 find 结果去重与路径空白丢失，回归覆盖重复路径与空白路径。验收通过：聊天组件单测 93 项、Harness app/server/e2e 类型检查、定向 Biome、消息流 Chromium 8 条；主 agent 读取 grep 浅色/深色/640px 窄屏及 find 浅色截图。全仓测试/build 未运行。
 
-### C. `todo` / `ask_user_question`
+### C. `todo` / `ask_user_question`（✅ 实施完成）
 
-在工具调用记录卡片中解析并展示动作/问题及响应摘要；状态转换中使用调用状态和现有 Host UI 关联数据。不得改动清单权威投影、待答提交、协议和输入区面板布局。增加刷新/历史及等待、成功、失败场景验证。
+Todo 卡按动作显示本次变化或调用时计数。问卷卡显示待答、回答、拒答和取消；待答按 `toolCallId` 关联输入区上方的唯一答题入口。权限、当前分支清单与问卷提交保持原样。
+
+复核修正批量创建同名任务时的 ID 顺序，按 core 追加的结果尾段匹配。主 agent 验证 106 项聊天组件单测、Harness app/server/e2e 类型、13 条 Chromium、定向 Biome 与 Lingui 提取，并读取浅色、深色和实时待答截图。历史场景用导入 JSONL，待答与刷新恢复用隔离服务和脚本化模型。主 agent 未运行全仓测试/build。
 
 ### D. `codemode` / `tool_search` 与覆盖盘点
 

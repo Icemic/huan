@@ -6,6 +6,14 @@
  * 工具展示。这里不读取磁盘，也不根据工具名猜测缺失内容。
  */
 
+import type {
+  HarnessQuestion,
+  HarnessQuestionnaireAnswer,
+  HarnessTodoItem,
+  HarnessTodoState,
+  HarnessTodoStatus,
+} from '@huan/protocol'
+import { isHarnessQuestions, isHarnessTodoState, isHarnessTodoStatus } from '@huan/protocol'
 import stripAnsi from 'strip-ansi'
 import { parseDiff } from './code-diff'
 
@@ -311,7 +319,7 @@ export const commandSummaryOf = (command: string): string => {
 /** 标准参数之外的未知字段；没有剩余字段时返回 undefined。 */
 export const otherArgumentsOf = (
   args: Record<string, unknown>,
-  tool: 'read' | 'write' | 'edit' | 'bash' | 'ls' | 'grep' | 'find',
+  tool: 'read' | 'write' | 'edit' | 'bash' | 'ls' | 'grep' | 'find' | 'todo' | 'ask_user_question',
 ): unknown => {
   const known: Record<typeof tool, readonly string[]> = {
     read: [
@@ -344,6 +352,18 @@ export const otherArgumentsOf = (
       'pattern',
       ...(nonEmptyString(args.path) ? ['path'] : []),
       ...(positiveInteger(args.limit) ? ['limit'] : []),
+    ],
+    todo: [
+      'action',
+      ...(nonEmptyString(args.subject) ? ['subject'] : []),
+      ...(todoTasksOf(args.tasks) === undefined ? [] : ['tasks']),
+      ...(positiveSafeInteger(args.id) ? ['id'] : []),
+      ...(nonEmptyString(args.activeForm) ? ['activeForm'] : []),
+      ...(isHarnessTodoStatus(args.status) ? ['status'] : []),
+    ],
+    ask_user_question: [
+      ...(typeof args.title === 'string' && args.title.trim().length > 0 ? ['title'] : []),
+      ...(isHarnessQuestions(args.questions) ? ['questions'] : []),
     ],
   }
   // 只有实际进入展示模型的值才算已知；null 与非法值继续留在其他参数。
@@ -829,6 +849,459 @@ export const findLimitTextOf = (
   if (details.truncation !== undefined) parts.push(details.truncation)
   if (parts.length === 0) parts.push(...notices)
   return parts.length > 0 ? parts.join(' · ') : undefined
+}
+
+/** todo 工具动作；与 core 注册的 schema 一致，未知动作回退通用展示。 */
+export type TodoToolAction = 'create' | 'update' | 'list' | 'get' | 'delete' | 'clear'
+
+const TODO_ACTIONS: readonly TodoToolAction[] = [
+  'create',
+  'update',
+  'list',
+  'get',
+  'delete',
+  'clear',
+]
+
+/** 任务状态展示文案；只用于本次调用涉及的条目，不作为当前清单。 */
+const TODO_STATUS_TEXT: Record<HarnessTodoStatus, string> = {
+  pending: '待做',
+  in_progress: '进行中',
+  completed: '已完成',
+}
+
+/** 创建的单个任务描述（来自参数，不是结果清单）。 */
+export interface TodoTaskInput {
+  subject: string
+  activeForm?: string
+}
+
+/** todo 工具参数；可选字段不合法时留在“其他参数”。 */
+export interface TodoToolInput {
+  action: TodoToolAction
+  subject?: string
+  tasks?: readonly TodoTaskInput[]
+  id?: number
+  activeForm?: string
+  status?: HarnessTodoStatus
+}
+
+/** todo 工具结果详情；`state` 只用于本次动作涉及的任务与计数。 */
+export interface TodoToolDetails {
+  action?: TodoToolAction
+  state?: HarnessTodoState
+  other?: unknown
+}
+
+const positiveSafeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+
+const todoActionOf = (value: unknown): TodoToolAction | undefined =>
+  typeof value === 'string' && (TODO_ACTIONS as readonly string[]).includes(value)
+    ? (value as TodoToolAction)
+    : undefined
+
+const todoTaskInputOf = (value: unknown): TodoTaskInput | undefined => {
+  if (!isRecord(value)) return undefined
+  const { subject, activeForm } = value
+  if (!nonEmptyString(subject)) return undefined
+  if (activeForm !== undefined && !nonEmptyString(activeForm)) return undefined
+  return { subject, ...(activeForm === undefined ? {} : { activeForm }) }
+}
+
+/** 批量创建项：任一非空项描述不可读即整体视为不可解析，不做部分展示。 */
+const todoTasksOf = (value: unknown): readonly TodoTaskInput[] | undefined => {
+  if (!Array.isArray(value) || value.length === 0) return undefined
+  const tasks: TodoTaskInput[] = []
+  for (const item of value) {
+    const task = todoTaskInputOf(item)
+    if (task === undefined) return undefined
+    tasks.push(task)
+  }
+  return tasks
+}
+
+/** todo 参数：action 是主字段，可读即专门展示；其他字段按自身形状过滤。 */
+export const todoToolInputOf = (args: Record<string, unknown>): TodoToolInput | undefined => {
+  const action = todoActionOf(args.action)
+  if (action === undefined) return undefined
+  const tasks = todoTasksOf(args.tasks)
+  return {
+    action,
+    ...(nonEmptyString(args.subject) ? { subject: args.subject } : {}),
+    ...(tasks === undefined ? {} : { tasks }),
+    ...(positiveSafeInteger(args.id) ? { id: args.id } : {}),
+    ...(nonEmptyString(args.activeForm) ? { activeForm: args.activeForm } : {}),
+    ...(isHarnessTodoStatus(args.status) ? { status: args.status } : {}),
+  }
+}
+
+/** 任务状态文案；未知状态不进入展示模型。 */
+export const todoStatusTextOf = (status: HarnessTodoStatus): string => TODO_STATUS_TEXT[status]
+
+/** todo 详情：结果清单仅在通过协议校验时采用，其余字段始终可查。 */
+export const todoToolDetailsOf = (details: unknown): TodoToolDetails => {
+  if (details === undefined) return {}
+  if (!isRecord(details)) return { other: details }
+  const { action, todo, ...rest } = details
+  const parsedAction = todoActionOf(action)
+  const state = isHarnessTodoState(todo) ? todo : undefined
+  const other: Record<string, unknown> = { ...rest }
+  if (action !== undefined && parsedAction === undefined) other.action = action
+  if (todo !== undefined && state === undefined) other.todo = todo
+  return {
+    ...(parsedAction === undefined ? {} : { action: parsedAction }),
+    ...(state === undefined ? {} : { state }),
+    ...(hasKeys(other) ? { other } : {}),
+  }
+}
+
+/** 本次动作涉及的一项任务；不是当前清单的一员。 */
+export interface TodoSummaryRow {
+  id?: number
+  subject?: string
+  activeForm?: string
+  status?: HarnessTodoStatus
+  kind: 'created' | 'updated' | 'removed' | 'shown'
+}
+
+/** todo 调用摘要：请求、本次变化与只读动作的调用时计数。 */
+export interface TodoSummary {
+  action: TodoToolAction
+  /** 标题对象：本次动作的目标任务或范围。 */
+  object: string
+  /** 标题元数据：批量项数或任务状态。 */
+  meta?: string
+  /** 请求摘要行。 */
+  request: string
+  /** 本次动作涉及的任务；不包含清单其余条目。 */
+  rows: readonly TodoSummaryRow[]
+  /** 只读动作在调用时的计数，明确是快照而非当前清单。 */
+  counts?: { total: number; completed: number; inProgress: number }
+  /** 本次动作的结论；只在结果可确认时给出。 */
+  note?: string
+}
+
+const todoItemsOf = (input: TodoToolInput): readonly TodoTaskInput[] =>
+  input.tasks ?? (input.subject === undefined ? [] : [{ subject: input.subject }])
+
+/** 只采用 core 按输入顺序追加的连续尾段，不把同名历史任务当作本次创建。 */
+const createdTasksOf = (
+  state: HarnessTodoState,
+  items: readonly TodoTaskInput[],
+): readonly HarnessTodoItem[] => {
+  if (items.length === 0) return []
+  const tail = state.tasks.slice(-items.length)
+  return tail.length === items.length &&
+    tail.every((task, index) => {
+      const input = items[index]
+      return (
+        input !== undefined &&
+        task.id === state.nextId - items.length + index &&
+        task.status === 'pending' &&
+        task.subject === input.subject.trim() &&
+        task.activeForm === input.activeForm?.trim()
+      )
+    })
+    ? tail
+    : []
+}
+
+const todoTaskByIdOf = (
+  state: HarnessTodoState | undefined,
+  id: number | undefined,
+): HarnessTodoItem | undefined =>
+  id === undefined ? undefined : state?.tasks.find((task) => task.id === id)
+
+/** 标题对象与元数据；动作词与状态由工具行按调用状态生成。 */
+export const todoToolTitleOf = (
+  input: TodoToolInput,
+  details: TodoToolDetails,
+): { object: string; meta?: string } => {
+  const state = details.state
+  switch (input.action) {
+    case 'create': {
+      const items = todoItemsOf(input)
+      const first = items[0]?.subject
+      if (first === undefined) return { object: '新任务' }
+      return { object: first, ...(items.length > 1 ? { meta: `${items.length} 项` } : {}) }
+    }
+    case 'update': {
+      const target = todoTaskByIdOf(state, input.id)
+      const status = input.status ?? target?.status
+      return {
+        object: input.id === undefined ? '任务' : `#${input.id}`,
+        ...(status === undefined ? {} : { meta: TODO_STATUS_TEXT[status] }),
+      }
+    }
+    case 'get': {
+      const target = todoTaskByIdOf(state, input.id)
+      return {
+        object: input.id === undefined ? '任务' : `#${input.id}`,
+        ...(target === undefined ? {} : { meta: TODO_STATUS_TEXT[target.status] }),
+      }
+    }
+    case 'delete':
+      return { object: input.id === undefined ? '任务' : `#${input.id}` }
+    case 'list':
+    case 'clear':
+      return { object: '全部任务' }
+  }
+}
+
+const todoRequestOf = (input: TodoToolInput): string => {
+  switch (input.action) {
+    case 'create': {
+      const count = todoItemsOf(input).length
+      return count > 0 ? `创建 ${count} 项任务` : '创建任务'
+    }
+    case 'update':
+      return input.id === undefined ? '更新任务' : `更新 #${input.id}`
+    case 'get':
+      return input.id === undefined ? '查看任务' : `查看 #${input.id}`
+    case 'delete':
+      return input.id === undefined ? '删除任务' : `删除 #${input.id}`
+    case 'list':
+      return '列出全部任务'
+    case 'clear':
+      return '清空清单'
+  }
+}
+
+/**
+ * todo 调用摘要：逐项变化只来自参数与通过校验的结果状态。
+ *
+ * 运行中不声称已完成；失败时工具保证不写入，因此只保留请求行。
+ */
+export const todoSummaryOf = (
+  input: TodoToolInput,
+  details: TodoToolDetails,
+  options: { running?: boolean; failed?: boolean } = {},
+): TodoSummary => {
+  const title = todoToolTitleOf(input, details)
+  const summary: TodoSummary = {
+    action: input.action,
+    object: title.object,
+    ...(title.meta === undefined ? {} : { meta: title.meta }),
+    request: todoRequestOf(input),
+    rows: [],
+  }
+  if (options.running === true || options.failed === true) return summary
+  const state = details.state
+  switch (input.action) {
+    case 'create': {
+      const items = todoItemsOf(input)
+      const tasks = state === undefined ? [] : createdTasksOf(state, items)
+      return {
+        ...summary,
+        rows: items.map((item, index) => {
+          const task = tasks[index]
+          return {
+            kind: 'created',
+            subject: item.subject,
+            ...(item.activeForm === undefined ? {} : { activeForm: item.activeForm }),
+            ...(task === undefined ? {} : { id: task.id, status: task.status }),
+          }
+        }),
+      }
+    }
+    case 'update': {
+      if (input.id === undefined) return summary
+      const target = todoTaskByIdOf(state, input.id)
+      const subject = target?.subject ?? input.subject
+      const activeForm = target?.activeForm ?? input.activeForm
+      const status = target?.status ?? input.status
+      return {
+        ...summary,
+        rows: [
+          {
+            kind: 'updated',
+            id: input.id,
+            ...(subject === undefined ? {} : { subject }),
+            ...(activeForm === undefined ? {} : { activeForm }),
+            ...(status === undefined ? {} : { status }),
+          },
+        ],
+      }
+    }
+    case 'get': {
+      if (input.id === undefined) return summary
+      const target = todoTaskByIdOf(state, input.id)
+      return {
+        ...summary,
+        rows: [
+          {
+            kind: 'shown',
+            id: input.id,
+            ...(target === undefined
+              ? {}
+              : {
+                  subject: target.subject,
+                  status: target.status,
+                  ...(target.activeForm === undefined ? {} : { activeForm: target.activeForm }),
+                }),
+          },
+        ],
+      }
+    }
+    case 'delete': {
+      if (input.id === undefined) return summary
+      return { ...summary, rows: [{ kind: 'removed', id: input.id }] }
+    }
+    case 'clear':
+      // 只在结果确认清单为空时给出结论，其余情况仍由原始输出说明。
+      return { ...summary, ...(state?.tasks.length === 0 ? { note: '清单已清空' } : {}) }
+    case 'list': {
+      if (state === undefined) return summary
+      const completed = state.tasks.filter((task) => task.status === 'completed').length
+      const inProgress = state.tasks.filter((task) => task.status === 'in_progress').length
+      return {
+        ...summary,
+        counts: { total: state.tasks.length, completed, inProgress },
+      }
+    }
+  }
+}
+
+/** ask_user_question 工具参数：标题与题目可读才专门展示。 */
+export interface QuestionnaireToolInput {
+  title: string
+  questions: readonly HarnessQuestion[]
+}
+
+/** 问卷结果状态；运行中或详情不可读时缺失。 */
+export type QuestionnaireToolStatus = 'answered' | 'declined' | 'cancelled'
+
+/** 问卷结果详情；损坏字段留在“其他详情”。 */
+export interface QuestionnaireToolDetails {
+  status?: QuestionnaireToolStatus
+  title?: string
+  questions?: readonly HarnessQuestion[]
+  answers?: readonly HarnessQuestionnaireAnswer[]
+  other?: unknown
+}
+
+const questionnaireStatusOf = (value: unknown): QuestionnaireToolStatus | undefined =>
+  value === 'answered' || value === 'declined' || value === 'cancelled' ? value : undefined
+
+const questionnaireAnswerOf = (value: unknown): HarnessQuestionnaireAnswer | undefined => {
+  if (!isRecord(value) || !nonEmptyString(value.questionId)) return undefined
+  const { optionIds, text } = value
+  if (optionIds !== undefined) {
+    if (!Array.isArray(optionIds) || optionIds.length === 0) return undefined
+    for (const optionId of optionIds) {
+      if (!nonEmptyString(optionId)) return undefined
+    }
+  }
+  if (text !== undefined && typeof text !== 'string') return undefined
+  if (optionIds === undefined && text === undefined) return undefined
+  return {
+    questionId: value.questionId,
+    ...(optionIds === undefined ? {} : { optionIds: optionIds as string[] }),
+    ...(text === undefined ? {} : { text }),
+  }
+}
+
+const questionnaireAnswersOf = (
+  value: unknown,
+): readonly HarnessQuestionnaireAnswer[] | undefined => {
+  if (!Array.isArray(value)) return undefined
+  const answers: HarnessQuestionnaireAnswer[] = []
+  for (const item of value) {
+    const answer = questionnaireAnswerOf(item)
+    if (answer === undefined) return undefined
+    answers.push(answer)
+  }
+  return answers
+}
+
+/** 问卷参数：标题与题目结构都可读才进入展示模型。 */
+export const questionnaireToolInputOf = (
+  args: Record<string, unknown>,
+): QuestionnaireToolInput | undefined => {
+  const { title, questions } = args
+  if (typeof title !== 'string' || title.trim().length === 0) return undefined
+  if (!isHarnessQuestions(questions)) return undefined
+  return { title: title.trim(), questions }
+}
+
+/** 问卷详情：状态必需，题目与回答分别校验，原始值仍保留可查。 */
+export const questionnaireToolDetailsOf = (details: unknown): QuestionnaireToolDetails => {
+  if (details === undefined) return {}
+  if (!isRecord(details)) return { other: details }
+  const { title, status, questions, answers, ...rest } = details
+  const parsedStatus = questionnaireStatusOf(status)
+  const parsedQuestions = isHarnessQuestions(questions) ? questions : undefined
+  const parsedAnswers = questionnaireAnswersOf(answers)
+  const other: Record<string, unknown> = { ...rest }
+  if (status !== undefined && parsedStatus === undefined) other.status = status
+  if (questions !== undefined && parsedQuestions === undefined) other.questions = questions
+  if (answers !== undefined && parsedAnswers === undefined) other.answers = answers
+  if (title !== undefined && typeof title !== 'string') other.title = title
+  return {
+    ...(parsedStatus === undefined ? {} : { status: parsedStatus }),
+    ...(typeof title === 'string' ? { title } : {}),
+    ...(parsedQuestions === undefined ? {} : { questions: parsedQuestions }),
+    ...(parsedAnswers === undefined ? {} : { answers: parsedAnswers }),
+    ...(hasKeys(other) ? { other } : {}),
+  }
+}
+
+/** 单题展示行：题目原文与可选回答；`optionLabels` 已把选项 ID 还原为标签。 */
+export interface QuestionnaireSummaryRow {
+  questionId: string
+  header: string
+  question: string
+  optionLabels: readonly string[]
+  text?: string
+}
+
+/** 问卷调用摘要：标题、题数与逐题回答；不构造任何答题控件。 */
+export interface QuestionnaireSummary {
+  title: string
+  questionCount: number
+  rows: readonly QuestionnaireSummaryRow[]
+}
+
+/** 标题对象与题数元数据；问卷标题优先使用结果记录中的值。 */
+export const questionnaireToolTitleOf = (
+  input: QuestionnaireToolInput,
+  details: QuestionnaireToolDetails,
+): { object: string; meta: string } => {
+  const questions = details.questions ?? input.questions
+  const title =
+    details.title === undefined || details.title.length === 0 ? input.title : details.title
+  return { object: title, meta: `${questions.length} 题` }
+}
+
+/**
+ * 问卷摘要：题目与回答都来自调用参数或结果详情，按题目顺序对齐。
+ *
+ * 选项 ID 用题目里的标签还原；找不到对应选项时保留原始 ID，不猜测含义。
+ */
+export const questionnaireSummaryOf = (
+  input: QuestionnaireToolInput,
+  details: QuestionnaireToolDetails,
+): QuestionnaireSummary => {
+  const questions = details.questions ?? input.questions
+  const answers = details.answers ?? []
+  return {
+    title: questionnaireToolTitleOf(input, details).object,
+    questionCount: questions.length,
+    rows: questions.map((question) => {
+      const answer = answers.find((item) => item.questionId === question.id)
+      const optionLabels = (answer?.optionIds ?? []).map(
+        (optionId) => question.options?.find((option) => option.id === optionId)?.label ?? optionId,
+      )
+      return {
+        questionId: question.id,
+        header: question.header,
+        question: question.question,
+        optionLabels,
+        ...(answer?.text === undefined ? {} : { text: answer.text }),
+      }
+    }),
+  }
 }
 
 /** 复制终端可读文本，ANSI解析使用维护中的标准实现。 */

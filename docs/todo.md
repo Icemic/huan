@@ -62,7 +62,7 @@ pnpm dev                                  # 终端 2：前端 → http://localho
 
 记录：[常用工具调用展示](iteration/2026-11/2026-11-28-feat-tool-renderers.md)
 
-阶段 A/B 已为 `ls`、`grep`、`find` 增加专属参数与结果展示，含条目/匹配摘要、截断提示、原始输出复制和通用回退。主 agent 亲验93项聊天组件单测、Harness app/server/e2e 类型、8条消息流 Chromium 与定向 Biome；浅色、深色和窄屏截图已读取。未运行全仓测试/build；C/D阶段待实施。
+`ls`、`grep`、`find` 已有路径、匹配与截断提示。Todo 卡显示单次操作，问卷卡显示等待状态和历史问答；当前清单与答题入口仍位于输入区上方。主 agent 最近亲验 106 项聊天组件单测、Harness app/server/e2e 类型、13 条 Chromium 和定向 Biome，并读取浅色、深色及待答截图。
 
 ### 消息操作栏
 
