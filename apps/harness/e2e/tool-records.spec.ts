@@ -200,6 +200,13 @@ test('导入记录按动作与回答摘要展示，损坏形状回落通用 JSON
     ),
   }
   const empty = { version: 1, nextId: 4, tasks: [] }
+  // 之后的改名与删除只影响各自的记录卡，历史调用卡仍用当次快照。
+  const renamed = {
+    ...afterUpdate,
+    tasks: afterUpdate.tasks.map((task) =>
+      task.id === 2 ? { ...task, subject: '读协议层（改名）' } : task,
+    ),
+  }
   const calls: ImportedCall[] = [
     {
       name: 'todo',
@@ -251,6 +258,35 @@ test('导入记录按动作与回答摘要展示，损坏形状回落通用 JSON
     },
     // 未知动作：主要字段不可读，保留通用参数/输出 JSON。
     { name: 'todo', args: { action: 'archive', id: 1 }, output: 'UNKNOWN-ACTION' },
+    // 改名：标题与行内信息取当次结果快照。
+    {
+      name: 'todo',
+      args: { action: 'update', id: 2, subject: '读协议层（改名）' },
+      output: '已更新任务。\n- #2 [已完成] 读协议层（改名）',
+      details: { action: 'update', todo: renamed },
+    },
+    // 删除成功：details 带删除前的任务，标题不再只报编号。
+    {
+      name: 'todo',
+      args: { action: 'delete', id: 2 },
+      output: '已删除任务 #2。',
+      details: {
+        action: 'delete',
+        todo: { version: 1, nextId: 4, tasks: renamed.tasks.filter((task) => task.id !== 2) },
+        deletedTask: { id: 2, subject: '读协议层（改名）', status: 'completed' },
+      },
+    },
+    // 旧写入方或错配导入：deletedTask 编号与调用不一致，只展示编号。
+    {
+      name: 'todo',
+      args: { action: 'delete', id: 4 },
+      output: '已删除任务 #4。',
+      details: {
+        action: 'delete',
+        todo: { version: 1, nextId: 4, tasks: afterCreate.tasks.slice(0, 3) },
+        deletedTask: { id: 1, subject: '准备', status: 'completed' },
+      },
+    },
     {
       name: 'ask_user_question',
       args: { title: '确认改动范围', questions },
@@ -305,7 +341,7 @@ test('导入记录按动作与回答摘要展示，损坏形状回落通用 JSON
     importedRecordSessionOf(project.path, `records-import-${run}`, calls),
   )
 
-  await expect(recordParts(page, 'todo')).toHaveCount(8)
+  await expect(recordParts(page, 'todo')).toHaveCount(11)
   await expect(recordParts(page, 'ask_user_question')).toHaveCount(5)
   // 导入历史不含待答请求：消息流里没有第二份答题表单或 todo 面板。
   await expect(page.locator('[data-slot="huan-questionnaire"]')).toHaveCount(0)
@@ -336,15 +372,19 @@ test('导入记录按动作与回答摘要展示，损坏形状回落通用 JSON
   await expect(recordTrigger(page, 'todo', 1)).toContainText('#2')
   await expect(recordTrigger(page, 'todo', 1)).toContainText('已完成')
   const updated = await expandRecord(page, 'todo', 1)
-  await expect(updated).toContainText('更新 #2')
   await expect(updated.locator('[data-kind="updated"]')).toContainText('读协议层')
+  await expect(updated.locator('[data-kind="updated"]')).toContainText('#2')
   await expect(updated.locator('[data-kind="updated"]')).toHaveAttribute('data-status', 'completed')
+  // 展开行已直接给出任务标题，不再重复只有编号的请求行。
+  await expect(updated).not.toContainText('更新 #2')
   await updated.screenshot({ path: testInfo.outputPath('tool-records-todo-update.png') })
 
-  // 删除与清空只给动作和目标，不虚构已删除任务的标题。
+  // 删除与清空只给动作和目标；旧删除记录仍只有编号，不虚构已删任务的标题。
+  await expect(recordTrigger(page, 'todo', 2)).toContainText('#3')
+  await expect(recordTrigger(page, 'todo', 2)).not.toContainText('接入工具')
   const removed = await expandRecord(page, 'todo', 2)
-  await expect(removed).toContainText('删除 #3')
-  await expect(removed.locator('[data-kind="removed"]')).toContainText('#3')
+  await expect(recordTrigger(page, 'todo', 2)).toContainText('删除')
+  await expect(removed.locator('[data-kind="removed"]')).toHaveText('#3')
   const cleared = await expandRecord(page, 'todo', 3)
   await expect(cleared).toContainText('清空清单')
   await expect(cleared).toContainText('清单已清空')
@@ -362,9 +402,10 @@ test('导入记录按动作与回答摘要展示，损坏形状回落通用 JSON
   await expect(recordTrigger(page, 'todo', 5)).toContainText('#2')
   await expect(recordTrigger(page, 'todo', 5)).toContainText('已完成')
   const shown = await expandRecord(page, 'todo', 5)
-  await expect(shown).toContainText('查看 #2')
   await expect(shown.locator('[data-kind="shown"]')).toContainText('读协议层')
+  await expect(shown.locator('[data-kind="shown"]')).toContainText('#2')
   await expect(shown.locator('[data-kind="shown"]')).toHaveAttribute('data-status', 'completed')
+  await expect(shown).not.toContainText('查看 #2')
   await expect(shown).not.toContainText('准备')
 
   // 失败：默认展开并保留错误原文，不出现变化行。
@@ -383,6 +424,39 @@ test('导入记录按动作与回答摘要展示，损坏形状回落通用 JSON
   await expect(damagedTodo).toContainText('archive')
   await expect(damagedTodo).toContainText('UNKNOWN-ACTION')
   await expect(damagedTodo.locator('[data-slot="huan-todo-tool"]')).toHaveCount(0)
+
+  // 改名不改写历史调用卡：每条记录只用自己那一次的结果快照。
+  await expect(recordTrigger(page, 'todo', 1)).toContainText('读协议层')
+  await expect(recordTrigger(page, 'todo', 1)).not.toContainText('改名')
+  await expect(recordTrigger(page, 'todo', 8)).toContainText('更新')
+  await expect(recordTrigger(page, 'todo', 8)).toContainText('读协议层（改名）')
+  await expect(recordTrigger(page, 'todo', 8)).toContainText('#2')
+  const renamedTodo = await expandRecord(page, 'todo', 8)
+  await expect(renamedTodo.locator('[data-kind="updated"]')).toContainText('读协议层（改名）')
+  await expect(renamedTodo).not.toContainText('更新 #2')
+  await renamedTodo.screenshot({ path: testInfo.outputPath('tool-records-todo-rename.png') })
+
+  // 删除成功：标题与展开行给出删除前的任务，编号作为次要信息。
+  await expect(recordTrigger(page, 'todo', 9)).toContainText('删除')
+  await expect(recordTrigger(page, 'todo', 9)).toContainText('读协议层（改名）')
+  await expect(recordTrigger(page, 'todo', 9)).toContainText('#2')
+  const titledDelete = await expandRecord(page, 'todo', 9)
+  await expect(titledDelete.locator('[data-kind="removed"]')).toContainText('读协议层（改名）')
+  await expect(titledDelete).not.toContainText('删除 #2')
+  await titledDelete.screenshot({ path: testInfo.outputPath('tool-records-todo-delete.png') })
+
+  // 编号对不上的 deletedTask（损坏导入）：不采用，只展示编号。
+  await expect(recordTrigger(page, 'todo', 10)).toContainText('删除')
+  await expect(recordTrigger(page, 'todo', 10)).toContainText('#4')
+  await expect(recordTrigger(page, 'todo', 10)).not.toContainText('准备')
+  const mismatchedDelete = await expandRecord(page, 'todo', 10)
+  await expect(mismatchedDelete.locator('[data-kind="removed"]')).toHaveText('#4')
+  const rawDetails = mismatchedDelete.locator('details').filter({ hasText: '其他详情' })
+  await expect(rawDetails.locator('[data-slot="code-block-content"]')).toBeHidden()
+  await rawDetails.locator('summary').click()
+  const rawContent = rawDetails.locator('[data-slot="code-block-content"]')
+  await expect(rawContent).toBeVisible()
+  await expect(rawContent).toContainText('准备')
 
   // 已完成问卷：标题、题数、题目与逐题回答都可读，且不含答题控件。
   await expect(recordTrigger(page, 'ask_user_question', 0)).toContainText('提问')
@@ -443,6 +517,9 @@ test('导入记录按动作与回答摘要展示，损坏形状回落通用 JSON
   await recordParts(page, 'todo')
     .nth(0)
     .screenshot({ path: testInfo.outputPath('tool-records-todo-dark.png') })
+  await recordParts(page, 'todo')
+    .nth(9)
+    .screenshot({ path: testInfo.outputPath('tool-records-todo-delete-dark.png') })
   await recordParts(page, 'ask_user_question')
     .nth(0)
     .screenshot({ path: testInfo.outputPath('tool-records-questionnaire-dark.png') })
@@ -464,6 +541,9 @@ test('导入记录按动作与回答摘要展示，损坏形状回落通用 JSON
     ),
   ).toContainText('文字：补充说明')
   await expect(recordTrigger(page, 'todo', 1)).toContainText('已完成')
+  // 刷新后删除卡仍读持久详情里的被删任务，不依赖当前清单。
+  await expect(recordTrigger(page, 'todo', 9)).toContainText('读协议层（改名）')
+  await expect(recordTrigger(page, 'todo', 9)).toContainText('#2')
 })
 
 test('待答问卷只显示等待状态并关联输入区，提交后给出回答摘要', async ({
@@ -475,6 +555,7 @@ test('待答问卷只显示等待状态并关联输入区，提交后给出回�
   const workspaceName = `实时记录工作区-${run}`
   await createWorkspaceApi(request, workspaceName, [{ alias: 'p', path: project.path }])
   const finalReply = `记录完成-${run}`
+  const renameReply = `记录改名-${run}`
   const question = '是否继续验证？'
 
   await openApp(page)
@@ -516,6 +597,11 @@ test('待答问卷只显示等待状态并关联输入区，提交后给出回�
       },
     },
     { text: finalReply },
+    // 同一会话继续：真实工具重命名、查看与删除，详情按当次结果记录。
+    { tool: { name: 'todo', args: { action: 'update', id: 1, subject: '读协议层（改名）' } } },
+    { tool: { name: 'todo', args: { action: 'get', id: 1 } } },
+    { tool: { name: 'todo', args: { action: 'delete', id: 2 } } },
+    { text: renameReply },
   ])
   await sendMessage(page, `实时记录-${run}`)
 
@@ -586,6 +672,46 @@ test('待答问卷只显示等待状态并关联输入区，提交后给出回�
     '1',
   )
   await page.screenshot({ path: testInfo.outputPath('tool-records-live.png'), fullPage: true })
+
+  // 重命名、查看与删除：标题取自当次结果快照，编号是次要信息。
+  await sendMessage(page, `继续记录-${run}`)
+  await expect(assistantMessages(page).last()).toContainText(renameReply)
+
+  await expect(recordTrigger(page, 'todo', 3)).toContainText('更新')
+  await expect(recordTrigger(page, 'todo', 3)).toContainText('读协议层（改名）')
+  await expect(recordTrigger(page, 'todo', 3)).toContainText('#1')
+  const renamed = await expandRecord(page, 'todo', 3)
+  await expect(renamed.locator('[data-kind="updated"]')).toContainText('读协议层（改名）')
+
+  await expect(recordTrigger(page, 'todo', 4)).toContainText('查看')
+  await expect(recordTrigger(page, 'todo', 4)).toContainText('读协议层（改名）')
+  await expect(recordTrigger(page, 'todo', 4)).toContainText('#1')
+
+  // 删除：标题与展开行都来自删除前的任务，不再只报编号。
+  await expect(recordTrigger(page, 'todo', 5)).toContainText('删除')
+  await expect(recordTrigger(page, 'todo', 5)).toContainText('接入工具')
+  await expect(recordTrigger(page, 'todo', 5)).toContainText('#2')
+  const liveDelete = await expandRecord(page, 'todo', 5)
+  await expect(liveDelete.locator('[data-kind="removed"]')).toContainText('接入工具')
+  await liveDelete.screenshot({ path: testInfo.outputPath('tool-records-todo-delete-live.png') })
+  await page.screenshot({
+    path: testInfo.outputPath('tool-records-live-titles.png'),
+    fullPage: true,
+  })
+
+  // 刷新后重开：标题来自持久详情，不依赖输入区当前清单。
+  await page.reload()
+  await waitForApp(page)
+  await workspaceGroup(page, workspaceName)
+    .locator('[data-slot="huan-session-trigger"]')
+    .first()
+    .click()
+  await expect(recordTrigger(page, 'todo', 3)).toContainText('读协议层（改名）')
+  await expect(recordTrigger(page, 'todo', 5)).toContainText('接入工具')
+  await expect(recordTrigger(page, 'todo', 5)).toContainText('#2')
+  await recordParts(page, 'todo')
+    .nth(5)
+    .screenshot({ path: testInfo.outputPath('tool-records-todo-delete-reloaded.png') })
 })
 
 test('codemode 与 tool_search 展示脚本、原始输出与已加载工具', async ({

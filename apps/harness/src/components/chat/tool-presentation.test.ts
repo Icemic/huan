@@ -980,6 +980,13 @@ describe('todo 参数、详情与摘要', () => {
     expect(running.request).toBe('更新 #2')
     const failed = todoSummaryOf(input, { state }, { failed: true })
     expect(failed.rows).toEqual([])
+    // 快照里没有目标时不把请求里的新标题当成结果。
+    const renamed = todoToolInputOf({ action: 'update', id: 3, subject: '未来改名' })
+    if (!renamed) throw new Error('todo 参数应有效')
+    const empty: HarnessTodoState = { version: 1, nextId: 5, tasks: [] }
+    expect(todoSummaryOf(renamed, { state: empty }).object).toBe('#3')
+    expect(todoSummaryOf(renamed, { state: empty }, { failed: true }).object).toBe('#3')
+    expect(todoSummaryOf(renamed, { state }, { failed: true }).request).toBe('更新 读协议层')
   })
 
   it('更新、查看与删除只给出本次涉及的任务', () => {
@@ -995,17 +1002,60 @@ describe('todo 参数、详情与摘要', () => {
       ),
     }
     const updateSummary = todoSummaryOf(update, { state: updatedState })
-    expect(updateSummary.meta).toBe('已完成')
+    // 标题主体是当次快照里的任务标题，编号与状态退到元数据。
+    expect(updateSummary.object).toBe('接入工具')
+    expect(updateSummary.meta).toBe('#4 · 已完成')
     expect(updateSummary.rows).toEqual([
       { kind: 'updated', id: 4, subject: '接入工具', activeForm: '正在接入', status: 'completed' },
     ])
-    expect(todoSummaryOf(get, { state }).rows).toEqual([
+    const getSummary = todoSummaryOf(get, { state })
+    expect(getSummary.object).toBe('读协议层')
+    expect(getSummary.meta).toBe('#1 · 已完成')
+    expect(getSummary.rows).toEqual([
       { kind: 'shown', id: 1, subject: '读协议层', status: 'completed' },
     ])
     expect(todoSummaryOf(remove, { state }).rows).toEqual([{ kind: 'removed', id: 2 }])
     const updateWithoutId = todoToolInputOf({ action: 'update' })
     if (!updateWithoutId) throw new Error('todo 参数应有效')
     expect(todoSummaryOf(updateWithoutId, { state }).rows).toEqual([])
+  })
+
+  it('删除标题只来自配对的当次任务，旧记录与错配只留编号', () => {
+    const remove = todoToolInputOf({ action: 'delete', id: 2 })
+    if (!remove) throw new Error('todo 参数应有效')
+    const deleted = { id: 2, subject: '读协议层', status: 'pending' as const }
+    const paired = todoToolDetailsOf({ action: 'delete', todo: state, deletedTask: deleted }, 2)
+    expect(paired.deletedTask).toEqual(deleted)
+    expect(todoToolTitleOf(remove, paired)).toEqual({ object: '读协议层', meta: '#2' })
+    expect(todoSummaryOf(remove, paired).rows).toEqual([
+      { kind: 'removed', id: 2, subject: '读协议层' },
+    ])
+
+    // 旧记录没有该字段：只报编号，不读清单也不读其他调用的标题。
+    expect(todoToolTitleOf(remove, { action: 'delete', state })).toEqual({ object: '#2' })
+
+    // 动作不是 delete：即使形状合法也不采用。
+    expect(todoToolDetailsOf({ action: 'update', todo: state, deletedTask: deleted }, 2)).toEqual({
+      action: 'update',
+      state,
+      other: { deletedTask: deleted },
+    })
+
+    // 形状合法但编号与调用不一致：保留在详情里，展示时回退编号。
+    const mismatched = todoToolDetailsOf(
+      { action: 'delete', todo: state, deletedTask: { ...deleted, id: 1 } },
+      2,
+    )
+    expect(mismatched.other).toEqual({ deletedTask: { ...deleted, id: 1 } })
+    expect(todoToolTitleOf(remove, mismatched)).toEqual({ object: '#2' })
+    expect(todoSummaryOf(remove, mismatched).rows).toEqual([{ kind: 'removed', id: 2 }])
+
+    // 结构不合法：归入其他详情，不参与展示。
+    expect(todoToolDetailsOf({ action: 'delete', todo: state, deletedTask: { id: 0 } })).toEqual({
+      action: 'delete',
+      state,
+      other: { deletedTask: { id: 0 } },
+    })
   })
 
   it('清空给出结果结论，列出只给调用时计数', () => {

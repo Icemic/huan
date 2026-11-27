@@ -46,6 +46,8 @@ export type HarnessTodoAction = 'create' | 'update' | 'list' | 'get' | 'delete' 
 export type HarnessTodoDetails = {
   action: HarnessTodoAction
   todo: HarnessTodoState
+  /** 删除成功时被删除的任务（删除前快照）；旧记录没有该字段。 */
+  deletedTask?: HarnessTodoItem
 }
 
 /** 空清单：没有可用条目时的默认投影。 */
@@ -75,7 +77,14 @@ const STATUS_LABELS: Record<HarnessTodoStatus, string> = {
 
 /** 单次操作结论；`changed` 为 false 表示状态未变，不追加条目。 */
 export type TodoActionResult =
-  | { kind: 'ok'; state: HarnessTodoState; changed: boolean; text: string }
+  | {
+      kind: 'ok'
+      state: HarnessTodoState
+      changed: boolean
+      text: string
+      /** 仅 delete 成功时给出：被删除任务的删除前快照，供展示当次标题。 */
+      deletedTask?: HarnessTodoItem
+    }
   | { kind: 'error'; text: string }
 
 const errorOf = (text: string): TodoActionResult => ({ kind: 'error', text })
@@ -302,6 +311,7 @@ export const deleteTodoTask = (state: HarnessTodoState, id: unknown): TodoAction
     state: next,
     changed: true,
     text: `已删除任务 #${task.id}。`,
+    deletedTask: task,
   }
 }
 
@@ -433,7 +443,15 @@ export function createTodoToolDefinition(
         return resultOf(result.text, { action, todo: current }, true)
       }
       if (result.changed) host.appendEntry(result.state)
-      return resultOf(result.text, { action, todo: result.state }, false)
+      return resultOf(
+        result.text,
+        {
+          action,
+          todo: result.state,
+          ...(result.deletedTask === undefined ? {} : { deletedTask: result.deletedTask }),
+        },
+        false,
+      )
     },
   }
 }

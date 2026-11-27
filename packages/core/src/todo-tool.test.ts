@@ -8,7 +8,11 @@
  */
 
 import { type ExtensionToolContext, SessionManager } from '@earendil-works/pi-coding-agent'
-import { HARNESS_TODO_ENTRY_TYPE, type HarnessTodoState } from '@huan/protocol'
+import {
+  HARNESS_TODO_ENTRY_TYPE,
+  type HarnessTodoState,
+  type HarnessToolResultMessage,
+} from '@huan/protocol'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { HarnessHost } from './host.js'
 import { createHarnessHost } from './host.js'
@@ -21,6 +25,7 @@ import {
   deleteTodoTask,
   emptyTodoState,
   getTodoTask,
+  type HarnessTodoDetails,
   listTodoTasks,
   type TodoEntryLike,
   todoStateFromBranch,
@@ -118,7 +123,13 @@ describe('Todo 纯操作', () => {
     const deleted = deleteTodoTask(state, 1)
     expect(deleted.kind === 'ok' && deleted.state.nextId).toBe(3)
     expect(deleted.kind === 'ok' && deleted.state.tasks.map((task) => task.id)).toEqual([2])
-    expect(deleteTodoTask(state, 3).kind).toBe('error')
+    // 删除前快照随纯操作返回，供工具写入可选的展示数据。
+    expect(deleted.kind === 'ok' && deleted.deletedTask).toEqual({
+      id: 1,
+      subject: 'A',
+      status: 'pending',
+    })
+    expect(deleteTodoTask(state, 3)).toEqual({ kind: 'error', text: '没有 ID 为 3 的任务。' })
 
     const cleared = clearTodoTasks(state)
     expect(cleared.kind === 'ok' && cleared.state).toEqual({ version: 1, nextId: 3, tasks: [] })
@@ -248,6 +259,28 @@ describe('Todo 工具写入', () => {
     const aborted = await run({ action: 'create', subject: 'A' }, controller.signal)
     expect(aborted.isError).toBe(true)
     expect(appended).toHaveLength(0)
+  })
+
+  it('delete 仅成功时随 details 给出删除前任务，原文保持逐字', async () => {
+    const { appended, run } = setup([])
+    await run({ action: 'create', tasks: [{ subject: 'A' }, { subject: 'B' }] })
+    const removed = await run({ action: 'delete', id: 2 })
+    expect(removed.isError).toBeUndefined()
+    expect(removed.details?.deletedTask).toEqual({
+      id: 2,
+      subject: 'B',
+      status: 'pending',
+    })
+    expect(removed.details?.todo.tasks.map((task) => task.id)).toEqual([1])
+    // 模型仍读到原文，展示数据只在 details。
+    expect((removed.content[0] as { text: string }).text).toBe('已删除任务 #2。')
+    expect(appended).toHaveLength(2)
+
+    // 失败删除不写入，也不把请求里的编号当作已删除任务。
+    const missing = await run({ action: 'delete', id: 2 })
+    expect(missing.isError).toBe(true)
+    expect(missing.details?.deletedTask).toBeUndefined()
+    expect(appended).toHaveLength(2)
   })
 })
 
@@ -491,6 +524,84 @@ describe('Todo 真实会话', () => {
       host = await startHost()
       const cold = await host.getThread(threadId)
       expect(cold.todo).toEqual(before.todo)
+    } finally {
+      scripted.restore()
+    }
+  }, 30_000)
+
+  it('真实调用按当次快照记录标题：重命名、查看与删除', async () => {
+    const scripted = installScriptedFetch([
+      {
+        tool: {
+          name: 'todo',
+          args: { action: 'create', tasks: [{ subject: '读协议层' }, { subject: '接入工具' }] },
+        },
+      },
+      {
+        tool: { name: 'todo', args: { action: 'update', id: 1, subject: '读协议层（改名）' } },
+      },
+      { tool: { name: 'todo', args: { action: 'get', id: 1 } } },
+      { tool: { name: 'todo', args: { action: 'delete', id: 2 } } },
+      // 失败改名：不写入，也不产生可展示的新标题。
+      { tool: { name: 'todo', args: { action: 'update', id: 2, subject: '不存在的改名' } } },
+      { text: '完成' },
+    ])
+    try {
+      host = await startHost()
+      const threadId = (await host.createThread()).metadata.id
+      await sendAndWait(threadId, '开始')
+
+      const snapshot = await host.getThread(threadId)
+      const results = snapshot.messages.flatMap((message) =>
+        message.role === 'toolResult' ? [message as HarnessToolResultMessage] : [],
+      )
+      expect(results).toHaveLength(5)
+      const detailsOf = (index: number): HarnessTodoDetails | undefined =>
+        results[index]?.details as HarnessTodoDetails | undefined
+      const textOf = (index: number): string => {
+        const content = results[index]?.content[0]
+        return content?.type === 'text' ? content.text : ''
+      }
+
+      // 重命名与查看：标题取自当次结果快照，原文逐字保留。
+      expect(detailsOf(1)?.todo.tasks[0]).toEqual({
+        id: 1,
+        subject: '读协议层（改名）',
+        status: 'pending',
+      })
+      expect(textOf(1)).toBe('已更新任务。\n- #1 [待做] 读协议层（改名）')
+      expect(textOf(2)).toBe('任务 0/2\n- #1 [待做] 读协议层（改名）')
+      expect(detailsOf(2)?.todo.tasks.map((task) => task.subject)).toEqual([
+        '读协议层（改名）',
+        '接入工具',
+      ])
+
+      // 删除：details 带删除前的真实任务，content 不变，删除后的清单不含它。
+      expect(detailsOf(3)?.deletedTask).toEqual({
+        id: 2,
+        subject: '接入工具',
+        status: 'pending',
+      })
+      expect(detailsOf(3)?.todo.tasks.map((task) => task.id)).toEqual([1])
+      expect(textOf(3)).toBe('已删除任务 #2。')
+
+      // 失败改名：不写入，details 不带删除任务，也不把请求标题当成结果。
+      expect(results[4]?.isError).toBe(true)
+      expect(detailsOf(4)?.deletedTask).toBeUndefined()
+      expect(detailsOf(4)?.todo.tasks.map((task) => task.id)).toEqual([1])
+
+      // 冷读：结果详情随会话记录保留，刷新后仍可按当次标题展示。
+      await host.dispose()
+      host = await startHost()
+      const cold = await host.getThread(threadId)
+      const coldResults = cold.messages.flatMap((message) =>
+        message.role === 'toolResult' ? [message as HarnessToolResultMessage] : [],
+      )
+      expect((coldResults[3]?.details as HarnessTodoDetails | undefined)?.deletedTask).toEqual({
+        id: 2,
+        subject: '接入工具',
+        status: 'pending',
+      })
     } finally {
       scripted.restore()
     }

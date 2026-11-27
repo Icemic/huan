@@ -13,7 +13,12 @@ import type {
   HarnessTodoState,
   HarnessTodoStatus,
 } from '@huan/protocol'
-import { isHarnessQuestions, isHarnessTodoState, isHarnessTodoStatus } from '@huan/protocol'
+import {
+  isHarnessQuestions,
+  isHarnessTodoItem,
+  isHarnessTodoState,
+  isHarnessTodoStatus,
+} from '@huan/protocol'
 import stripAnsi from 'strip-ansi'
 import { parseDiff } from './code-diff'
 
@@ -903,6 +908,8 @@ export interface TodoToolInput {
 export interface TodoToolDetails {
   action?: TodoToolAction
   state?: HarnessTodoState
+  /** delete 成功的当次快照任务；旧记录没有，损坏或不配对时不采用。 */
+  deletedTask?: HarnessTodoItem
   other?: unknown
 }
 
@@ -953,18 +960,25 @@ export const todoToolInputOf = (args: Record<string, unknown>): TodoToolInput | 
 export const todoStatusTextOf = (status: HarnessTodoStatus): string => TODO_STATUS_TEXT[status]
 
 /** todo 详情：结果清单仅在通过协议校验时采用，其余字段始终可查。 */
-export const todoToolDetailsOf = (details: unknown): TodoToolDetails => {
+export const todoToolDetailsOf = (details: unknown, deletedId?: number): TodoToolDetails => {
   if (details === undefined) return {}
   if (!isRecord(details)) return { other: details }
-  const { action, todo, ...rest } = details
+  const { action, todo, deletedTask, ...rest } = details
   const parsedAction = todoActionOf(action)
   const state = isHarnessTodoState(todo) ? todo : undefined
+  // 被删任务只属于 delete 的成功结果；动作不符或形状损坏时留在其他详情。
+  const removed =
+    parsedAction === 'delete' && isHarnessTodoItem(deletedTask) && deletedTask.id === deletedId
+      ? deletedTask
+      : undefined
   const other: Record<string, unknown> = { ...rest }
   if (action !== undefined && parsedAction === undefined) other.action = action
   if (todo !== undefined && state === undefined) other.todo = todo
+  if (deletedTask !== undefined && removed === undefined) other.deletedTask = deletedTask
   return {
     ...(parsedAction === undefined ? {} : { action: parsedAction }),
     ...(state === undefined ? {} : { state }),
+    ...(removed === undefined ? {} : { deletedTask: removed }),
     ...(hasKeys(other) ? { other } : {}),
   }
 }
@@ -1026,6 +1040,25 @@ const todoTaskByIdOf = (
 ): HarnessTodoItem | undefined =>
   id === undefined ? undefined : state?.tasks.find((task) => task.id === id)
 
+/**
+ * 单项动作的标题：任务标题是主体，编号退到元数据里与状态并列。
+ * 标题只来自当次结果快照，没有可核实的标题时仍只报编号。
+ */
+const todoTitleOf = (
+  id: number | undefined,
+  subject: string | undefined,
+  status?: HarnessTodoStatus,
+): { object: string; meta?: string } => {
+  const idText = id === undefined ? undefined : `#${id}`
+  const meta: string[] = []
+  if (idText !== undefined && subject !== undefined) meta.push(idText)
+  if (status !== undefined) meta.push(TODO_STATUS_TEXT[status])
+  return {
+    object: subject ?? idText ?? '任务',
+    ...(meta.length === 0 ? {} : { meta: meta.join(' · ') }),
+  }
+}
+
 /** 标题对象与元数据；动作词与状态由工具行按调用状态生成。 */
 export const todoToolTitleOf = (
   input: TodoToolInput,
@@ -1039,41 +1072,35 @@ export const todoToolTitleOf = (
       if (first === undefined) return { object: '新任务' }
       return { object: first, ...(items.length > 1 ? { meta: `${items.length} 项` } : {}) }
     }
-    case 'update': {
-      const target = todoTaskByIdOf(state, input.id)
-      const status = input.status ?? target?.status
-      return {
-        object: input.id === undefined ? '任务' : `#${input.id}`,
-        ...(status === undefined ? {} : { meta: TODO_STATUS_TEXT[status] }),
-      }
-    }
+    case 'update':
     case 'get': {
       const target = todoTaskByIdOf(state, input.id)
-      return {
-        object: input.id === undefined ? '任务' : `#${input.id}`,
-        ...(target === undefined ? {} : { meta: TODO_STATUS_TEXT[target.status] }),
-      }
+      return todoTitleOf(
+        input.id,
+        target?.subject,
+        target?.status ?? (input.action === 'update' ? input.status : undefined),
+      )
     }
     case 'delete':
-      return { object: input.id === undefined ? '任务' : `#${input.id}` }
+      return todoTitleOf(input.id, details.deletedTask?.subject)
     case 'list':
     case 'clear':
       return { object: '全部任务' }
   }
 }
 
-const todoRequestOf = (input: TodoToolInput): string => {
+const todoRequestOf = (input: TodoToolInput, object: string): string => {
   switch (input.action) {
     case 'create': {
       const count = todoItemsOf(input).length
       return count > 0 ? `创建 ${count} 项任务` : '创建任务'
     }
     case 'update':
-      return input.id === undefined ? '更新任务' : `更新 #${input.id}`
+      return `更新 ${object}`
     case 'get':
-      return input.id === undefined ? '查看任务' : `查看 #${input.id}`
+      return `查看 ${object}`
     case 'delete':
-      return input.id === undefined ? '删除任务' : `删除 #${input.id}`
+      return `删除 ${object}`
     case 'list':
       return '列出全部任务'
     case 'clear':
@@ -1096,7 +1123,7 @@ export const todoSummaryOf = (
     action: input.action,
     object: title.object,
     ...(title.meta === undefined ? {} : { meta: title.meta }),
-    request: todoRequestOf(input),
+    request: todoRequestOf(input, title.object),
     rows: [],
   }
   if (options.running === true || options.failed === true) return summary
@@ -1118,25 +1145,7 @@ export const todoSummaryOf = (
         }),
       }
     }
-    case 'update': {
-      if (input.id === undefined) return summary
-      const target = todoTaskByIdOf(state, input.id)
-      const subject = target?.subject ?? input.subject
-      const activeForm = target?.activeForm ?? input.activeForm
-      const status = target?.status ?? input.status
-      return {
-        ...summary,
-        rows: [
-          {
-            kind: 'updated',
-            id: input.id,
-            ...(subject === undefined ? {} : { subject }),
-            ...(activeForm === undefined ? {} : { activeForm }),
-            ...(status === undefined ? {} : { status }),
-          },
-        ],
-      }
-    }
+    case 'update':
     case 'get': {
       if (input.id === undefined) return summary
       const target = todoTaskByIdOf(state, input.id)
@@ -1144,22 +1153,26 @@ export const todoSummaryOf = (
         ...summary,
         rows: [
           {
-            kind: 'shown',
+            ...target,
+            kind: input.action === 'update' ? 'updated' : 'shown',
             id: input.id,
-            ...(target === undefined
-              ? {}
-              : {
-                  subject: target.subject,
-                  status: target.status,
-                  ...(target.activeForm === undefined ? {} : { activeForm: target.activeForm }),
-                }),
           },
         ],
       }
     }
     case 'delete': {
       if (input.id === undefined) return summary
-      return { ...summary, rows: [{ kind: 'removed', id: input.id }] }
+      const removed = details.deletedTask
+      return {
+        ...summary,
+        rows: [
+          {
+            kind: 'removed',
+            id: input.id,
+            ...(removed === undefined ? {} : { subject: removed.subject }),
+          },
+        ],
+      }
     }
     case 'clear':
       // 只在结果确认清单为空时给出结论，其余情况仍由原始输出说明。

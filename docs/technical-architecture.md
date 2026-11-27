@@ -147,7 +147,7 @@ JSONL 导入先逐行严格解析并校验 header/ID/版本/条目/父链，旧�
 
 主会话的内置 `ask_user_question` 在输入区上方展示结构化问卷。服务端按请求 ID 和调用来源登记，逐题校验后只结算一次；工具中止清理待答请求。启动期原有四类交互保持独立。提交结果随 Pi 工具消息保存；未提交答案仅保存在窗口 Zustand 中。见[提问工具迭代](iteration/2026-11/2026-11-28-feat-ask-user-question.md)。
 
-主会话的内置 `todo` 通过 `pi.appendEntry` 保存有版本的 `huan-todo-state` 自定义条目。当前 Pi 分支上最近一条有效状态是唯一数据源，模型可用 `list` 读取。热、冷快照与树导航按分支投影清单；实时更新复用 `entry_appended`。窗口只保存展开状态。见[会话 Todo 迭代](iteration/2026-11/2026-11-28-feat-session-todo.md)。
+主会话的内置 `todo` 通过 `pi.appendEntry` 保存有版本的 `huan-todo-state` 自定义条目。当前 Pi 分支上最近一条有效状态是唯一数据源，模型可用 `list` 读取。热、冷快照与树导航按分支投影清单；实时更新复用 `entry_appended`。窗口只保存展开状态。删除结果附带删除前的任务供历史卡显示标题，模型可见正文和清单状态不变。见[会话 Todo 迭代](iteration/2026-11/2026-11-28-feat-session-todo.md)。
 
 ### 3.2.7 设置与资源清单
 

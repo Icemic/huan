@@ -155,7 +155,10 @@ export const specializedToolViewOf = (
     }
     case 'todo': {
       const input = todoToolInputOf(part.arguments)
-      return input ? { kind: 'todo', input, details: todoToolDetailsOf(part.details) } : undefined
+      if (!input) return undefined
+      const deletedId =
+        input.action === 'delete' && part.status === 'complete' ? input.id : undefined
+      return { kind: 'todo', input, details: todoToolDetailsOf(part.details, deletedId) }
     }
     case 'ask_user_question': {
       const input = questionnaireToolInputOf(part.arguments)
@@ -821,7 +824,7 @@ function TodoStatusLabel({ status }: { status: HarnessTodoStatus }) {
   return <span className="text-muted-foreground shrink-0 text-xs">{todoStatusTextOf(status)}</span>
 }
 
-/** 逐项变化：ID、标题、进行中文案与状态；不是可编辑清单。 */
+/** 逐项变化：标题是主体，编号与状态是次要信息；不是可编辑清单。 */
 function TodoSummaryList({ summary }: { summary: TodoSummary }) {
   if (summary.rows.length === 0) return null
   // 同一调用内条目按参数顺序排列，可能出现重复标题：键里保留序号。
@@ -830,7 +833,7 @@ function TodoSummaryList({ summary }: { summary: TodoSummary }) {
     key: `${index}:${row.id ?? row.subject ?? ''}`,
   }))
   return (
-    <ul data-slot="huan-todo-tool-changes" className="flex flex-col gap-1">
+    <ul data-slot="huan-todo-tool-changes" className="flex min-w-0 flex-col gap-1">
       {rows.map(({ row, key }) => (
         <li
           key={key}
@@ -838,23 +841,40 @@ function TodoSummaryList({ summary }: { summary: TodoSummary }) {
           data-status={row.status}
           className="flex min-w-0 items-start gap-2 text-sm leading-[22px]"
         >
-          <span className="text-muted-foreground shrink-0 text-xs leading-[22px] tabular-nums">
-            {row.id === undefined ? '·' : `#${row.id}`}
-          </span>
           <span className="flex min-w-0 flex-1 flex-col">
             {row.subject ? (
               <span className="break-words whitespace-pre-wrap">{row.subject}</span>
-            ) : null}
+            ) : row.id === undefined ? null : (
+              // 旧记录或不可核实的调用只留编号，不再向上文猜测标题。
+              <span className="text-muted-foreground text-xs leading-[22px] tabular-nums">
+                #{row.id}
+              </span>
+            )}
             {row.activeForm && row.status === 'in_progress' ? (
               <span className="text-muted-foreground text-xs leading-[18px] break-words whitespace-pre-wrap">
                 {row.activeForm}
               </span>
             ) : null}
           </span>
+          {row.subject !== undefined && row.id !== undefined ? (
+            <span className="text-muted-foreground shrink-0 text-xs leading-[22px] tabular-nums">
+              #{row.id}
+            </span>
+          ) : null}
           {row.status === undefined ? null : <TodoStatusLabel status={row.status} />}
         </li>
       ))}
     </ul>
+  )
+}
+
+/** 请求摘要行：动作与目标，末尾保留原始输出的复制按钮。 */
+function TodoRequestLine({ request, output }: { request: string; output?: string }) {
+  return (
+    <div className="text-muted-foreground flex min-w-0 items-start gap-2 text-xs leading-[18px]">
+      <span className="min-w-0 flex-1 break-words">{request}</span>
+      {output ? <CopyIconButton value={output} label="复制工具输出" className="shrink-0" /> : null}
+    </div>
   )
 }
 
@@ -872,25 +892,31 @@ function TodoToolBody({
     running: part.status === 'running',
     failed: error,
   })
+  const singleTask =
+    input.action !== 'create' && summary.rows.length === 1 && summary.rows[0]?.id !== undefined
   return (
     <div
       data-slot="huan-todo-tool"
       data-action={input.action}
       className="flex min-w-0 flex-col gap-1.5"
     >
-      <div className="text-muted-foreground flex min-w-0 items-start gap-2 text-xs leading-[18px]">
-        <span className="min-w-0 flex-1 break-words">{summary.request}</span>
-        {output ? (
-          <CopyIconButton value={output} label="复制工具输出" className="shrink-0" />
-        ) : null}
-      </div>
+      {!singleTask ? <TodoRequestLine request={summary.request} output={output} /> : null}
       {error ? (
         <p className="text-destructive min-w-0 text-sm leading-[22px] whitespace-pre-wrap break-words">
           {output && output.length > 0 ? output : <Trans>无输出</Trans>}
         </p>
       ) : (
         <>
-          <TodoSummaryList summary={summary} />
+          {singleTask ? (
+            <div className="flex min-w-0 items-start gap-2 [&>ul]:flex-1">
+              <TodoSummaryList summary={summary} />
+              {output ? (
+                <CopyIconButton value={output} label="复制工具输出" className="shrink-0" />
+              ) : null}
+            </div>
+          ) : (
+            <TodoSummaryList summary={summary} />
+          )}
           {summary.counts ? (
             <p
               data-slot="huan-todo-tool-counts"
