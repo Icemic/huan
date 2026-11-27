@@ -55,6 +55,7 @@ async function createHost(): Promise<HarnessHost> {
     workspacePath: env.workspace,
     agentDir: env.agentDir,
     refreshCatalogOnStart: false,
+    automaticTitles: false,
     // 保留扩展/模板/skill 发现，只关闭主题与祖先上下文。
     resourceLoaderOptions: {
       ...TEST_RESOURCE_ISOLATION,

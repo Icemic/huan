@@ -115,6 +115,10 @@ export type SessionOperationsDeps = {
   ) => Promise<import('@huan/protocol').HarnessReloadResult>
   /** 解析会话所属工作区的当前两层模型范围（用于主动切换校验）。 */
   resolveModelScope: (workspaceId?: string) => Promise<ResolvedModelScope>
+  /** 取消该会话的标题生成（树导航开始前调用）。 */
+  cancelTitleGeneration: (record: ThreadRecord) => void
+  /** 按当前分支重新生成标题（由标题服务执行）。 */
+  regenerateTitle: (record: ThreadRecord) => Promise<void>
   diagnose: (message: string) => void
   assertActive: () => void
   isDisposed: () => boolean
@@ -668,6 +672,9 @@ export class SessionOperations {
       }
 
       const previousLeafId = record.sessionManager.getLeafId()
+      // 导航会改变活动分支：已取样的标题输入不再适用，取消辅助请求；
+      // 导航后续失败也不恢复，避免向不同分支提交旧标题。
+      this.deps.cancelTitleGeneration(record)
       const previousTools = record.session.getActiveToolNames()
       if (input.summarize === true) this.coordinator.markStructureSummarizing(record, operation)
 
@@ -1263,15 +1270,7 @@ export class SessionOperations {
   async renameThread(threadId: string, title: string): Promise<void> {
     const record = this.live.get(threadId)
     if (record) {
-      // 重命名只追加 session_info（不改变上下文），允许在运行中执行；
-      // 仍占用结构闸门，与导航/标签/模型切换互斥。
-      const operation = this.coordinator.beginStructure(record, 'rename', { allowRunning: true })
-      try {
-        record.session.setSessionName(title)
-        this.deps.catalog.invalidateCatalog(record.workspacePath)
-      } finally {
-        this.coordinator.releaseStructure(record, operation)
-      }
+      await this.applySessionTitle(record, title)
       return
     }
     // 冷会话重命名不装配项目扩展；用进程内标记与打开/导航互斥，
@@ -1283,13 +1282,7 @@ export class SessionOperations {
     try {
       const live = this.live.get(threadId)
       if (live) {
-        const operation = this.coordinator.beginStructure(live, 'rename', { allowRunning: true })
-        try {
-          live.session.setSessionName(title)
-          this.deps.catalog.invalidateCatalog(live.workspacePath)
-        } finally {
-          this.coordinator.releaseStructure(live, operation)
-        }
+        await this.applySessionTitle(live, title)
         return
       }
       const info = await this.deps.catalog.findSessionInfo(threadId)
@@ -1300,6 +1293,28 @@ export class SessionOperations {
     } finally {
       this.live.coldStructure.delete(threadId)
     }
+  }
+
+  /**
+   * 在既有 rename 结构闸门下写入会话名并失效目录（运行中允许）。
+   *
+   * 常规重命名与标题服务提交共用：闸门只在写入瞬间持有，不覆盖网络等待。
+   */
+  async applySessionTitle(record: ThreadRecord, title: string): Promise<void> {
+    const operation = this.coordinator.beginStructure(record, 'rename', { allowRunning: true })
+    try {
+      record.session.setSessionName(title)
+      this.deps.catalog.invalidateCatalog(record.workspacePath)
+    } finally {
+      this.coordinator.releaseStructure(record, operation)
+    }
+  }
+
+  /** 手动重新生成标题：沿用 live 开合与作用域校验，再交给标题服务。 */
+  async regenerateThreadTitle(threadId: string): Promise<void> {
+    this.assertActive()
+    const record = await this.live.ensureOpen(threadId)
+    await this.deps.regenerateTitle(record)
   }
 }
 

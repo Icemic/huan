@@ -40,6 +40,7 @@ async function openHost(
 ): Promise<HarnessHost> {
   const host = await createHarnessHost({
     refreshCatalogOnStart: false,
+    automaticTitles: false,
     resourceLoaderOptions: TEST_RESOURCE_ISOLATION,
     ...options,
   })

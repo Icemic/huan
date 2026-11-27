@@ -333,6 +333,9 @@ const host = await createHarnessHost({
   agentDir: env.agentDir,
   // 合成 provider 已在本地 models.json 中，无需联网刷新。
   refreshCatalogOnStart: false,
+  // 常规验收不自动生成标题（避免额外模型请求与标题变化）；
+  // 会话标题用例以 HUAN_E2E_AUTO_TITLES=1 启动隔离后端后单独运行。
+  automaticTitles: process.env.HUAN_E2E_AUTO_TITLES === '1',
   resourceLoaderOptions: TEST_RESOURCE_ISOLATION,
 })
 
@@ -431,6 +434,8 @@ app.get('/__e2e__/info', (c) =>
   c.json({
     workspacePath: env.workspace,
     agentDir: env.agentDir,
+    // 供会话标题用例判断是否以 opt-in 启动（否则跳过）。
+    automaticTitles: process.env.HUAN_E2E_AUTO_TITLES === '1',
   }),
 )
 

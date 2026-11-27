@@ -222,6 +222,8 @@ export interface SessionsFeatureState {
   assign: SessionAssignPanelState
   /** 会话栏归档操作的目标；用于按钮忙状态。 */
   archiveBusy: string | undefined
+  /** 标题重新生成的目标会话；用于菜单项忙状态。 */
+  titleBusy: ReadonlySet<string>
   editorRecovery: SessionEditorRecovery | undefined
   pendingEditorDirective: SessionPendingEditorDirective | undefined
   pendingCommandTarget: SessionPendingCommandTarget | undefined
@@ -287,6 +289,8 @@ export interface SessionsFeatureState {
   toggleArchiveCurrent: () => Promise<void>
   /** 会话栏/详情共用的归档动作；不依赖详情面板打开。 */
   setThreadArchived: (threadId: string, archived: boolean) => Promise<void>
+  /** 按当前分支最近对话重新生成标题；成功/失败只给简短提示。 */
+  regenerateThreadTitle: (threadId: string) => Promise<void>
   openDelete: (threadId: string) => void
   closeDelete: () => void
   confirmDelete: () => Promise<void>
@@ -495,6 +499,7 @@ export const createSessionsFeatureStore = (
       deleteConfirm: emptyDeletePanel(),
       assign: emptyAssignPanel(),
       archiveBusy: undefined,
+      titleBusy: new Set<string>(),
       editorRecovery: undefined,
       pendingEditorDirective: undefined,
       pendingCommandTarget: undefined,
@@ -1921,6 +1926,26 @@ export const createSessionsFeatureStore = (
         }
       },
 
+      regenerateThreadTitle: async (threadId) => {
+        const state = get()
+        if (state.disposed || state.titleBusy.has(threadId)) return
+        set({ titleBusy: new Set([...state.titleBusy, threadId]) })
+        try {
+          await client.regenerateThreadTitle(threadId)
+          await refreshDirectory()
+          if (!get().disposed) notify('会话标题已更新。')
+        } catch {
+          if (!get().disposed) notify('标题生成失败，请稍后再试。')
+        } finally {
+          const current = get()
+          if (!current.disposed) {
+            const titleBusy = new Set(current.titleBusy)
+            titleBusy.delete(threadId)
+            set({ titleBusy })
+          }
+        }
+      },
+
       openDelete: (threadId) => {
         const state = get()
         if (state.disposed) return
@@ -2080,6 +2105,7 @@ export const createSessionsFeatureStore = (
           deleteConfirm: emptyDeletePanel(),
           assign: emptyAssignPanel(),
           archiveBusy: undefined,
+          titleBusy: new Set<string>(),
           editorRecovery: undefined,
           pendingEditorDirective: undefined,
           pendingCommandTarget: undefined,

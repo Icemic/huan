@@ -83,6 +83,7 @@ import { SessionCatalog } from './host/session-catalog.js'
 import { SessionEvents } from './host/session-events.js'
 import { SessionImportService } from './host/session-import-service.js'
 import { SessionOperations } from './host/session-operations.js'
+import { SessionTitles } from './host/session-titles.js'
 import {
   callerContext,
   type HarnessDefaultModel,
@@ -303,6 +304,14 @@ export async function createHarnessHost(options: HarnessHostOptions): Promise<Ha
     diagnose: pushDiagnostic,
     emitSnapshot: (record) => events?.emitSnapshot(record),
   })
+  // 标题服务只持有模型运行时与窄回调：写入闸门通过组合根延迟绑定到
+  // SessionOperations，避免服务间互相注入完整上下文。
+  const titles = new SessionTitles({
+    modelRuntime,
+    automatic: options.automaticTitles ?? true,
+    applyTitle: (record, title) => operations.applySessionTitle(record, title),
+    isDisposed,
+  })
   const modelService = new ModelCatalogService({
     modelRuntime,
     refreshCatalogOnStart: startRefresh,
@@ -321,6 +330,7 @@ export async function createHarnessHost(options: HarnessHostOptions): Promise<Ha
     invalidateCatalog: (cwd) => catalog.invalidateCatalog(cwd),
     coordinator,
     interactions,
+    onUserMessage: (record, text) => titles.onUserMessage(record, text),
     recoverSubagentToolExecutions: (threadId, messages) =>
       subagents.recoverToolExecutions(threadId, messages),
   })
@@ -376,6 +386,7 @@ export async function createHarnessHost(options: HarnessHostOptions): Promise<Ha
     events,
     coordinator,
     commandActionsFor: (record) => operations.commandActionsFor(record),
+    cancelTitleGeneration: (record) => titles.cancel(record),
     diagnose: pushDiagnostic,
     addSafeDiagnostic: (code) => safeDiagnostics.add(code),
     assertActive,
@@ -407,6 +418,7 @@ export async function createHarnessHost(options: HarnessHostOptions): Promise<Ha
     addSafeDiagnostic: (code) => safeDiagnostics.add(code),
     assertActive,
     isDisposed,
+    cancelTitleGeneration: (record) => titles.cancel(record),
   })
   operations = new SessionOperations({
     live,
@@ -419,6 +431,8 @@ export async function createHarnessHost(options: HarnessHostOptions): Promise<Ha
     workspacePath,
     reloadThread: (record, trigger) => configuration.reloadThread(record, trigger),
     resolveModelScope: (workspaceId) => configuration.modelScopeFor(workspaceId),
+    cancelTitleGeneration: (record) => titles.cancel(record),
+    regenerateTitle: (record) => titles.regenerate(record),
     diagnose: pushDiagnostic,
     assertActive,
     isDisposed,
@@ -829,6 +843,8 @@ export async function createHarnessHost(options: HarnessHostOptions): Promise<Ha
       }
       catalog.invalidateCatalog(cwd)
       if (input?.title) record.session.setSessionName(input.title)
+      // 只有经 createThread 成功归属的新会话才登记自动标题的一次机会。
+      titles.registerAutomaticAttempt(record)
       return events.snapshotOf(record)
     },
 
@@ -1002,6 +1018,10 @@ export async function createHarnessHost(options: HarnessHostOptions): Promise<Ha
 
     async renameThread(threadId, title) {
       return operations.renameThread(threadId, title)
+    },
+
+    async regenerateThreadTitle(threadId) {
+      return operations.regenerateThreadTitle(threadId)
     },
 
     async archiveThread(threadId) {

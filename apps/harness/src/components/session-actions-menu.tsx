@@ -19,6 +19,7 @@ import {
   GitForkIcon,
   InfoIcon,
   Loader2Icon,
+  RefreshCwIcon,
   ServerIcon,
   Settings2Icon,
   TerminalIcon,
@@ -122,6 +123,10 @@ export function ComposerSessionActions() {
   const openAssign = useSessionsStore((state) => state.openAssign)
   const setThreadArchived = useSessionsStore((state) => state.setThreadArchived)
   const archiveBusy = useSessionsStore((state) => state.archiveBusy)
+  const regenerateTitle = useSessionsStore((state) => state.regenerateThreadTitle)
+  const titlePending = useSessionsStore(
+    (state) => threadId !== undefined && state.titleBusy.has(threadId),
+  )
   const treeOpen = useSessionsStore((state) => state.tree.open)
   const detailsOpen = useSessionsStore((state) => state.details.open)
   const deleteOpen = useSessionsStore((state) => state.deleteConfirm.open)
@@ -232,6 +237,14 @@ export function ComposerSessionActions() {
         restoreMenuFocus.current = true
         void openDetails(threadId)
       },
+    },
+    {
+      key: 'title',
+      label: <Trans>重新生成标题</Trans>,
+      icon: titlePending ? Loader2Icon : RefreshCwIcon,
+      disabled: titlePending,
+      spin: titlePending,
+      onSelect: () => void regenerateTitle(threadId),
     },
     {
       key: 'archive',

@@ -274,6 +274,11 @@ export interface HarnessSessionClient {
   setThinkingLevel(threadId: string, level: HarnessThinkingLevel): Promise<void>
   renameThread(threadId: string, title: string): Promise<void>
   /**
+   * 按当前分支最近对话重新生成标题（可替换已有名称）。
+   * 与聊天运行独立；同一会话已有手动任务时拒绝重复，自动任务会被取代。
+   */
+  regenerateThreadTitle(threadId: string): Promise<void>
+  /**
    * 导航到树节点。校验 expectedRevision；运行中要求显式 stopRunning，
    * 先停止并取回队列。`editorText` 只返回给调用方窗口。
    */

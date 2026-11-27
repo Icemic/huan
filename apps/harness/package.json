@@ -7,6 +7,7 @@
     "dev": "vite",
     "dev:server": "tsx watch server/index.ts",
     "test:e2e": "playwright test",
+    "test:e2e:titles": "playwright test e2e/session-title.spec.ts",
     "test:e2e:ui": "playwright test --ui",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

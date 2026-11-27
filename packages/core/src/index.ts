@@ -12,6 +12,8 @@
 export { deriveContextUsage } from './context-usage.js'
 export type { MappedSessionEventResult, MapSessionEventContext } from './event-mapping.js'
 export { mapSessionEvent } from './event-mapping.js'
+/** 标题辅助请求的 system prompt 首行标记（自动化测试区分请求用）。 */
+export { SESSION_TITLE_PROMPT_MARKER } from './host/session-titles.js'
 export type { HarnessDefaultModel, HarnessHost, HarnessHostOptions } from './host.js'
 export {
   createHarnessHost,

@@ -178,6 +178,8 @@ export async function controlInfo(request: APIRequestContext) {
   return (await response.json()) as {
     workspacePath: string
     agentDir: string
+    /** 隔离后端是否开启了自动会话标题（HUAN_E2E_AUTO_TITLES=1）。 */
+    automaticTitles: boolean
   }
 }
 
@@ -215,7 +217,12 @@ export async function resetStream(request: APIRequestContext): Promise<void> {
 export async function streamState(request: APIRequestContext) {
   const response = await request.get(`${E2E_HOST_URL}/__e2e__/stream`)
   await expectOk(response)
-  return (await response.json()) as { completed: number; active: boolean }
+  return (await response.json()) as {
+    completed: number
+    active: boolean
+    /** 标题辅助请求数（不计入 completed）。 */
+    titleRequests: number
+  }
 }
 
 /** 由宿主临时根创建的隔离项目；marker 仅在写入项目扩展时存在。 */

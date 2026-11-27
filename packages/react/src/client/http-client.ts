@@ -1661,6 +1661,10 @@ export const createHarnessHttpClient = (options: HarnessHttpClientOptions = {}):
       await assertOk(await send(threadUrl(threadId), 'PATCH', { title }))
     },
 
+    regenerateThreadTitle: async (threadId) => {
+      await assertOk(await send(`${threadUrl(threadId)}/title/regenerate`, 'POST'))
+    },
+
     archiveThread: async (threadId) => {
       await assertOk(await send(`${threadUrl(threadId)}/archive`, 'POST'))
     },

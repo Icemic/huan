@@ -59,6 +59,7 @@ async function startHost(extensionSource?: string): Promise<HarnessHost> {
     workspacePath: env.workspace,
     agentDir: env.agentDir,
     refreshCatalogOnStart: false,
+    automaticTitles: false,
     resourceLoaderOptions: TEST_RESOURCE_ISOLATION,
   })
 }
@@ -432,6 +433,7 @@ export default function (pi) {
         workspacePath: startupEnv.workspace,
         agentDir: startupEnv.agentDir,
         refreshCatalogOnStart: false,
+        automaticTitles: false,
         resourceLoaderOptions: TEST_RESOURCE_ISOLATION,
       })
       // 宿主必须先返回，不能等浏览器。

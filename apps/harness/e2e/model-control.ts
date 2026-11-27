@@ -1,3 +1,4 @@
+import { SESSION_TITLE_PROMPT_MARKER } from '@huan/core'
 import { createTestSseResponse, TEST_BASE_URL } from '@huan/core/testing'
 import { DEFAULT_TEST_REPLY } from './config.js'
 
@@ -25,6 +26,8 @@ export type ModelControlState = {
   completed: number
   /** 已有模型请求进入分段流（可安全 release）。 */
   active: boolean
+  /** 收到的标题辅助请求数（不计入 completed，也不消耗聊天脚本）。 */
+  titleRequests: number
 }
 
 type ActiveStream = {
@@ -55,6 +58,12 @@ function requestUrl(input: FetchInput): string {
   if (typeof input === 'string') return input
   if (input instanceof URL) return input.href
   return input.url
+}
+
+/** 请求体是否为标题辅助请求（system prompt 带固定标记）。 */
+function isTitleRequest(init: Parameters<typeof fetch>[1]): boolean {
+  const body = init?.body
+  return typeof body === 'string' && body.includes(SESSION_TITLE_PROMPT_MARKER)
 }
 
 const chunk = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`
@@ -223,6 +232,7 @@ export function installModelControl(allowedOrigins: readonly string[] = []): Mod
   let turnIndex = 0
   let active: ActiveStream | undefined
   let completed = 0
+  let titleRequests = 0
 
   const wakeAll = (stream: ActiveStream) => {
     const waiters = [...stream.waiters]
@@ -244,6 +254,12 @@ export function installModelControl(allowedOrigins: readonly string[] = []): Mod
     }
     if (allowed) return previous(input, init)
     if (!synthetic) throw new Error(`e2e 禁止非预期网络请求：${url}`)
+    // 标题辅助请求按自有 system prompt 标记匹配：直接返回确定性单行标题，
+    // 不消耗聊天脚本，也不计入 completed。
+    if (isTitleRequest(init)) {
+      titleRequests += 1
+      return createTestSseResponse(`E2E 标题 ${titleRequests}`)
+    }
     if (turns) {
       const turn = turns[turnIndex]
       if (turn) {
@@ -316,7 +332,7 @@ export function installModelControl(allowedOrigins: readonly string[] = []): Mod
         wakeAll(active)
       }
     },
-    state: () => ({ completed, active: active !== undefined }),
+    state: () => ({ completed, active: active !== undefined, titleRequests }),
     restore: () => {
       globalThis.fetch = previous
     },

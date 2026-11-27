@@ -51,6 +51,7 @@ async function openHost(
     workspacePath: env.workspace,
     agentDir: env.agentDir,
     refreshCatalogOnStart: false,
+    automaticTitles: false,
     resourceLoaderOptions: TEST_RESOURCE_ISOLATION,
     ...overrides,
   })

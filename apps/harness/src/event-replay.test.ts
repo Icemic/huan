@@ -416,6 +416,7 @@ describe('事件回放（真实宿主事件流 vs 权威快照）', () => {
         workspacePath: env.workspace,
         agentDir: env.agentDir,
         refreshCatalogOnStart: false,
+        automaticTitles: false,
         resourceLoaderOptions: TEST_RESOURCE_ISOLATION,
       })
       // 只应答合成 provider 端点：确定性单轮回复，其它地址一律记为意外请求。

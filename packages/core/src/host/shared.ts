@@ -75,6 +75,11 @@ export type HarnessHostOptions = {
   model?: HarnessDefaultModel
   /** 启动时是否允许联网刷新模型目录（默认 true）。 */
   refreshCatalogOnStart?: boolean
+  /**
+   * 新建会话首条用户文本后是否自动生成标题（默认 true）。
+   * 只影响自动请求；手动“重新生成标题”始终可用。
+   */
+  automaticTitles?: boolean
   /** 目录刷新超时（毫秒；默认 15000；0 表示不设超时）。 */
   catalogRefreshTimeoutMs?: number
   /**

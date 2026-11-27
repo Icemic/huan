@@ -615,6 +615,12 @@ export function createApp(piClient: HarnessClient, config: ServerConfig): Hono {
     return c.body(null, 204)
   })
 
+  // 按当前分支最近对话重新生成标题：与聊天运行独立，不产生聊天消息。
+  app.post('/api/pi/threads/:id/title/regenerate', async (c) => {
+    await piClient.regenerateThreadTitle(c.req.param('id'))
+    return c.body(null, 204)
+  })
+
   app.post('/api/pi/threads/:id/messages', async (c) => {
     const { input } = await c.req.json()
     const callerId = c.req.header('x-huan-caller')?.trim()

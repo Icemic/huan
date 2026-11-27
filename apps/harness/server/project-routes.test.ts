@@ -144,6 +144,7 @@ function setup(overrides: Partial<HarnessClient> = {}) {
     setAutoCompaction: vi.fn(),
     refreshModels: vi.fn(),
     renameThread: vi.fn(),
+    regenerateThreadTitle: vi.fn(),
     archiveThread: vi.fn(),
     unarchiveThread: vi.fn(),
     deleteThread: vi.fn(),

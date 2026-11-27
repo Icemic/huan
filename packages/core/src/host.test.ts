@@ -60,6 +60,7 @@ function createTestHost(
     agentDir: targetEnv.agentDir,
     // 测试不联网刷新目录（依赖合成 provider 与缓存），避免拖慢用例。
     refreshCatalogOnStart: false,
+    automaticTitles: false,
     resourceLoaderOptions: TEST_RESOURCE_ISOLATION,
     ...overrides,
   })

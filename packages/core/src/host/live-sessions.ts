@@ -86,6 +86,8 @@ export type LiveSessionsDeps = {
   >
   /** 扩展命令上下文动作（由会话操作服务提供）。 */
   commandActionsFor: (record: ThreadRecord) => ExtensionCommandContextActions
+  /** 取消该会话的标题生成（退休开始前同步 abort）。 */
+  cancelTitleGeneration: (record: ThreadRecord) => void
   diagnose: (message: string) => void
   addSafeDiagnostic: (
     code: 'assembly-warning' | 'catalog-refresh-failed' | 'model-fallback',
@@ -520,6 +522,7 @@ export class LiveSessions {
   private async retireNow(record: ThreadRecord): Promise<void> {
     // 0) 进入收尾：不再接受新运行，并唤醒等待闸门的发送使其退出。
     record.retired = true
+    this.deps.cancelTitleGeneration(record)
     this.invalidateMcpRuntime(record)
     this.deps.coordinator.wakeAdmissionWaiters(record)
     // 0.4) 取消并等待用户 Shell 结束（外部副作用不可撤销，但必须释放清理）。

@@ -28,7 +28,12 @@ import type { HostInteractions } from '../host-interactions.js'
 import type { HostUiBridge } from '../host-ui.js'
 import { createHostUiBridge } from '../host-ui.js'
 import { projectMessageHistory } from '../message-history.js'
-import { mapQueuedMessages, normalizeTitle, projectSessionRecord } from '../metadata.js'
+import {
+  extractMessageText,
+  mapQueuedMessages,
+  normalizeTitle,
+  projectSessionRecord,
+} from '../metadata.js'
 import { getModelReadiness } from '../model-catalog.js'
 import {
   latestRunMetricsFromBranch,
@@ -55,6 +60,11 @@ export type SessionEventsDeps = {
   invalidateCatalog: (cwd: string) => void
   coordinator: OperationCoordinator
   interactions: HostInteractions
+  /**
+   * 真实用户消息 `message_end` 的同步通知（不是发送预检或命令）。
+   * 标题服务据此消费自动生成的一次机会，包括空文本。
+   */
+  onUserMessage?: (record: ThreadRecord, text: string) => void
   /**
    * 按父会话当前消息投影恢复服务已结束的子agent工具卡；调用方负责排除
    * 仍在活动工具表中的 toolCallId，避免恢复项覆盖真实运行。
@@ -707,6 +717,10 @@ export class SessionEvents {
     }
     if (event.type === 'message_end') {
       record.runMetrics.observeMessage(event.message)
+      // 只响应真实用户消息：安装/预检与命令不会产生该事件。
+      if (event.message.role === 'user') {
+        this.deps.onUserMessage?.(record, extractMessageText(event.message) ?? '')
+      }
     }
     if (event.type === 'turn_start') record.turnIndex += 1
     // 压缩运行态：开始建立操作标识，结束更新同一标识的结局；成功关联 Pi entry。

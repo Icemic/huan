@@ -92,6 +92,8 @@ export type ConfigurationServiceDeps = {
   ) => void
   assertActive: () => void
   isDisposed: () => boolean
+  /** 取消该会话的标题生成（同会话重载开始前调用）。 */
+  cancelTitleGeneration: (record: ThreadRecord) => void
 }
 
 export class ConfigurationService {
@@ -860,6 +862,8 @@ export class ConfigurationService {
         workspacePath,
       }
     }
+    // 已取得结构闸门：重载会替换运行时，取消不再适用的标题辅助请求。
+    this.deps.cancelTitleGeneration(record)
     // 退休/销毁时先解除阻断请求，避免重载卡在无人应答的启动期对话。
     structure.cancel = () => record.uiBridge.dismissAll()
     record.reload = operation
