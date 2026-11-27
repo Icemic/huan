@@ -1,5 +1,5 @@
 /**
- * read / write / edit / bash 的专门展开内容。
+ * read / write / edit / bash / ls 的专门展开内容。
  *
  * 标题由工具行统一生成；这里按固定顺序输出参数内容、执行结果、图片、
  * 子调用摘要与其他未知字段。主要字段不可读时调用方仍使用通用工具展示；
@@ -34,7 +34,15 @@ import {
   type EditToolInput,
   editDetailsOf,
   editToolInputOf,
+  type LsDetails,
+  type LsToolInput,
   lineCountOf,
+  lsDetailsOf,
+  lsLimitSummaryOf,
+  lsLimitTextOf,
+  lsListingOf,
+  lsTargetOf,
+  lsToolInputOf,
   otherArgumentsOf,
   type ReadDetails,
   type ReadToolInput,
@@ -51,6 +59,7 @@ export type SpecializedToolView =
   | { kind: 'write'; input: WriteToolInput }
   | { kind: 'edit'; input: EditToolInput; details: EditDetails }
   | { kind: 'bash'; input: BashToolInput; details: BashDetails }
+  | { kind: 'ls'; input: LsToolInput; details: LsDetails }
 
 /** 解析只需要调用名、参数、详情与状态，避免输出增量触发无谓重算。 */
 export type SpecializedToolSource = Pick<
@@ -82,6 +91,10 @@ export const specializedToolViewOf = (
       const input = bashToolInputOf(part.arguments)
       return input ? { kind: 'bash', input, details: bashDetailsOf(part.details) } : undefined
     }
+    case 'ls': {
+      const input = lsToolInputOf(part.arguments)
+      return input ? { kind: 'ls', input, details: lsDetailsOf(part.details) } : undefined
+    }
     default:
       return undefined
   }
@@ -102,6 +115,10 @@ export const specializedToolTitleOf = (
       return { object: view.input.path, meta: `${view.input.segments.length} 处` }
     case 'bash':
       return { object: commandSummaryOf(view.input.command) }
+    case 'ls': {
+      const meta = lsLimitSummaryOf(view.input)
+      return { object: lsTargetOf(view.input), ...(meta === undefined ? {} : { meta }) }
+    }
   }
 }
 
@@ -444,6 +461,101 @@ function BashToolBody({
   )
 }
 
+function LsToolBody({
+  part,
+  view,
+}: {
+  part: HarnessToolViewPart
+  view: Extract<SpecializedToolView, { kind: 'ls' }>
+}) {
+  const { input, details } = view
+  const output = part.output
+  const error = part.status === 'error'
+  const target = lsTargetOf(input)
+  const limit = lsLimitSummaryOf(input)
+  // 展开后才渲染，这里只做一次有界行拆分，不持有额外状态。
+  const listing = lsListingOf(output)
+  const limitText = lsLimitTextOf(details, listing.notices)
+  const pathActions =
+    input.path === undefined ? null : <CopyIconButton value={input.path} label="复制路径" />
+  const pathLine = (
+    <div className="text-muted-foreground flex min-w-0 items-start gap-2 text-xs leading-[18px]">
+      <span className="min-w-0 flex-1 break-all font-mono">
+        {target}
+        {limit === undefined ? '' : ` · ${limit}`}
+      </span>
+      {pathActions}
+    </div>
+  )
+
+  return (
+    <>
+      {error ? (
+        <>
+          {pathLine}
+          <p className="text-destructive min-w-0 text-sm leading-[22px] whitespace-pre-wrap break-words">
+            {output && output.length > 0 ? output : <Trans>无输出</Trans>}
+          </p>
+        </>
+      ) : output !== undefined ? (
+        <ContentBlockFrame
+          title={target}
+          titleClassName="whitespace-normal! break-all font-mono"
+          meta={`${listing.entries.length} 项`}
+          dataSlot="huan-ls-listing"
+          actions={
+            <>
+              {pathActions}
+              <CopyIconButton value={output} label="复制目录列表" />
+            </>
+          }
+        >
+          {listing.empty ? (
+            <p className="text-muted-foreground px-3 pt-2 pb-3 font-mono text-sm leading-[22px]">
+              <Trans>空目录</Trans>
+            </p>
+          ) : (
+            <BlockScroll>
+              <ul className="px-3 pt-2 pb-3 font-mono text-sm leading-[22px] text-foreground">
+                {listing.entries.map((entry) => (
+                  <li
+                    key={entry}
+                    className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                  >
+                    {entry.endsWith('/') ? (
+                      <>
+                        {entry.slice(0, -1)}
+                        <span className="text-muted-foreground">/</span>
+                      </>
+                    ) : (
+                      entry
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </BlockScroll>
+          )}
+        </ContentBlockFrame>
+      ) : part.status === 'running' ? (
+        pathLine
+      ) : (
+        <>
+          {pathLine}
+          <p className="text-muted-foreground text-sm">
+            <Trans>无输出</Trans>
+          </p>
+        </>
+      )}
+      {limitText ? (
+        <p className="text-muted-foreground text-xs leading-[18px]">{limitText}</p>
+      ) : null}
+      <ToolImages part={part} />
+      <NestedCallsSummary part={part} />
+      <OtherFields part={part} kind="ls" otherDetails={details.other} />
+    </>
+  )
+}
+
 /** 专门工具的展开内容；调用方只在展开时渲染。 */
 export function SpecializedToolBody({
   part,
@@ -463,5 +575,7 @@ export function SpecializedToolBody({
       return <EditToolBody part={part} view={view} storeKey={storeKey} />
     case 'bash':
       return <BashToolBody part={part} view={view} />
+    case 'ls':
+      return <LsToolBody part={part} view={view} />
   }
 }

@@ -54,6 +54,28 @@ export interface ReadDetails {
   other?: unknown
 }
 
+export interface LsToolInput {
+  /** 缺省表示 SDK 使用会话起始目录，标题回落到 "."。 */
+  path?: string
+  limit?: number
+}
+
+export interface LsDetails {
+  /** SDK 在返回条目达到上限时提前结束，并回传实际生效的上限值。 */
+  entryLimitReached?: number
+  truncation?: string
+  other?: unknown
+}
+
+export interface LsListing {
+  /** 输出行；全部是目录项名，目录带 SDK 的 "/" 后缀。 */
+  entries: readonly string[]
+  /** 输出为 SDK 的空目录哨兵，或没有任何条目。 */
+  empty: boolean
+  /** SDK 追加在输出末尾的提示文本（方括号已去掉）；不属于条目。 */
+  notices: readonly string[]
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -216,7 +238,7 @@ export const commandSummaryOf = (command: string): string => {
 /** 标准参数之外的未知字段；没有剩余字段时返回 undefined。 */
 export const otherArgumentsOf = (
   args: Record<string, unknown>,
-  tool: 'read' | 'write' | 'edit' | 'bash',
+  tool: 'read' | 'write' | 'edit' | 'bash' | 'ls',
 ): unknown => {
   const known: Record<typeof tool, readonly string[]> = {
     read: [
@@ -231,6 +253,10 @@ export const otherArgumentsOf = (
         ? ['path', 'oldText', 'newText']
         : ['path'],
     bash: ['command', ...(positiveFiniteNumber(args.timeout) ? ['timeout'] : [])],
+    ls: [
+      ...(nonEmptyString(args.path) ? ['path'] : []),
+      ...(nonNegativeInteger(args.limit) ? ['limit'] : []),
+    ],
   }
   // 只有实际进入展示模型的值才算已知；null 与非法值继续留在其他参数。
   const rest = withoutKeys(args, known[tool]) ?? {}
@@ -345,6 +371,101 @@ export const bashDetailsOf = (details: unknown): BashDetails => {
   return {
     ...(truncationText === undefined ? {} : { truncation: truncationText }),
     ...(path === undefined ? {} : { fullOutputPath: path }),
+    ...(hasKeys(other) ? { other } : {}),
+  }
+}
+
+/**
+ * 目录列表参数：对齐 SDK 的 ls schema。
+ *
+ * path 可省略（用会话起始目录）；显式 path 必须是可读字符串，否则整体回退到
+ * 通用展示。limit 仅在非负整数时进入展示模型，其他值留在“其他参数”。
+ */
+export const lsToolInputOf = (args: Record<string, unknown>): LsToolInput | undefined => {
+  const { path, limit } = args
+  if (path !== undefined && !nonEmptyString(path)) return undefined
+  return {
+    ...(path === undefined ? {} : { path }),
+    ...(nonNegativeInteger(limit) ? { limit } : {}),
+  }
+}
+
+/** 标题对象：省略 path 时 SDK 列出会话起始目录，展示为 "."。 */
+export const lsTargetOf = (input: LsToolInput): string => input.path ?? '.'
+
+/** 标题元数据：只在显式传入 limit 时标注条目上限。 */
+export const lsLimitSummaryOf = (input: LsToolInput): string | undefined =>
+  input.limit === undefined ? undefined : `最多 ${input.limit} 项`
+
+/** SDK 空目录输出哨兵；只用于识别，不翻译原始输出。 */
+const LS_EMPTY_OUTPUT = '(empty directory)'
+
+/**
+ * 输出末尾的 SDK 提示行：形如 `[500 entries limit reached. Use limit=1000 for more]`。
+ *
+ * 同时要求内容含 `limit reached`，避免把名为 `[x]` 的最后一条目录项当成提示。
+ * 词条不匹配时该行仍按条目展示，不丢信息。
+ */
+const LS_NOTICE_PATTERN = /^\[(.*limit reached.*)\]$/i
+
+/**
+ * 目录列表输出：每行一个条目，末尾可能追加一段提示。
+ *
+ * 提示行与空目录哨兵都不是条目。原始输出仍由调用方单独保留并复制，
+ * 这里只做展示拆分，不推断缺失条目或目录总数。
+ */
+export const lsListingOf = (output: string | undefined): LsListing => {
+  if (output === undefined || output.length === 0) return { entries: [], empty: true, notices: [] }
+  const lines = stripAnsi(output).split('\n')
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  const notices: string[] = []
+  const last = lines[lines.length - 1]
+  const notice = last === undefined ? null : LS_NOTICE_PATTERN.exec(last)
+  if (notice !== null) {
+    const inner = notice[1]
+    if (inner !== undefined) notices.push(inner)
+    lines.pop()
+    while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  }
+  const sentinel = lines.length === 1 && lines[0] === LS_EMPTY_OUTPUT
+  const entries = sentinel ? [] : lines
+  return { entries, empty: entries.length === 0, notices }
+}
+
+/**
+ * 上限/截断提示：优先使用详情里的结构化字段，仅在详情缺失时回落到输出提示。
+ *
+ * 两者通常描述同一件事，同时展示会重复；原始提示文本仍保存在输出与详情中。
+ */
+export const lsLimitTextOf = (
+  details: LsDetails,
+  notices: readonly string[],
+): string | undefined => {
+  const parts: string[] = []
+  if (details.entryLimitReached !== undefined) {
+    parts.push(`已达 ${details.entryLimitReached} 项上限，调大 limit 可查看更多`)
+  }
+  if (details.truncation !== undefined) parts.push(details.truncation)
+  if (parts.length === 0) parts.push(...notices)
+  return parts.length > 0 ? parts.join(' · ') : undefined
+}
+
+/** 目录详情：条目上限与字节截断转信息行，原始详情继续可查。 */
+export const lsDetailsOf = (details: unknown): LsDetails => {
+  if (details === undefined) return {}
+  if (!isRecord(details)) return { other: details }
+  const { entryLimitReached, truncation, ...rest } = details
+  const entryLimit = nonNegativeInteger(entryLimitReached) ? entryLimitReached : undefined
+  const truncationText = truncationTextOf(truncation)
+  const other: Record<string, unknown> = { ...rest }
+  // 原始截断详情与非法上限值不属于专门展示字段，始终保留可查。
+  if (truncation !== undefined) other.truncation = truncation
+  if (entryLimitReached !== undefined && entryLimit === undefined) {
+    other.entryLimitReached = entryLimitReached
+  }
+  return {
+    ...(entryLimit === undefined ? {} : { entryLimitReached: entryLimit }),
+    ...(truncationText === undefined ? {} : { truncation: truncationText }),
     ...(hasKeys(other) ? { other } : {}),
   }
 }

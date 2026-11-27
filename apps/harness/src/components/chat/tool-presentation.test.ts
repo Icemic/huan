@@ -8,6 +8,12 @@ import {
   isShellFailureExit,
   isShellSuccessExit,
   lineCountOf,
+  lsDetailsOf,
+  lsLimitSummaryOf,
+  lsLimitTextOf,
+  lsListingOf,
+  lsTargetOf,
+  lsToolInputOf,
   otherArgumentsOf,
   readDetailsOf,
   readRangeDetailOf,
@@ -287,9 +293,109 @@ describe('命令摘要与 Shell 状态', () => {
   })
 })
 
+describe('ls 目录列表', () => {
+  it('path 可省略，limit 只在非负整数时进入展示模型', () => {
+    expect(lsToolInputOf({ path: 'src', limit: 20 })).toEqual({ path: 'src', limit: 20 })
+    expect(lsToolInputOf({})).toEqual({})
+    expect(lsToolInputOf({ limit: 0 })).toEqual({ limit: 0 })
+    expect(lsToolInputOf({ path: 'src', limit: -1 })).toEqual({ path: 'src' })
+    expect(lsToolInputOf({ path: 'src', limit: 1.5 })).toEqual({ path: 'src' })
+    expect(lsToolInputOf({ path: 'src', limit: '20' })).toEqual({ path: 'src' })
+    expect(lsToolInputOf({ path: 'src', limit: null })).toEqual({ path: 'src' })
+    // path 显式给出但不可读时整体回退到通用展示。
+    expect(lsToolInputOf({ path: '' })).toBeUndefined()
+    expect(lsToolInputOf({ path: 42 })).toBeUndefined()
+    expect(lsToolInputOf({ path: null })).toBeUndefined()
+  })
+
+  it('标题用 "." 代替省略的路径，limit 作为元数据', () => {
+    expect(lsTargetOf({ path: 'src/app' })).toBe('src/app')
+    expect(lsTargetOf({})).toBe('.')
+    expect(lsLimitSummaryOf({ limit: 20 })).toBe('最多 20 项')
+    expect(lsLimitSummaryOf({ limit: 0 })).toBe('最多 0 项')
+    expect(lsLimitSummaryOf({ path: 'src' })).toBeUndefined()
+  })
+
+  it('按行拆分条目，末尾提示与空目录哨兵都不算条目', () => {
+    expect(lsListingOf('.env\nsrc/\nREADME.md')).toEqual({
+      entries: ['.env', 'src/', 'README.md'],
+      empty: false,
+      notices: [],
+    })
+    expect(lsListingOf('a.ts\nsrc/\n\n[2 entries limit reached. Use limit=4 for more]')).toEqual({
+      entries: ['a.ts', 'src/'],
+      empty: false,
+      notices: ['2 entries limit reached. Use limit=4 for more'],
+    })
+    expect(lsListingOf('(empty directory)')).toEqual({ entries: [], empty: true, notices: [] })
+    expect(lsListingOf('(empty directory)\n')).toEqual({ entries: [], empty: true, notices: [] })
+    expect(lsListingOf('')).toEqual({ entries: [], empty: true, notices: [] })
+    expect(lsListingOf(undefined)).toEqual({ entries: [], empty: true, notices: [] })
+    // 只有 SDK 提示行才从条目中剔除；同为方括号包裹的目录项名仍是条目。
+    expect(lsListingOf('a.ts\n[bracket].ts')).toEqual({
+      entries: ['a.ts', '[bracket].ts'],
+      empty: false,
+      notices: [],
+    })
+    // ANSI 残留不影响条目文本。
+    expect(lsListingOf('\u001b[32ma.ts\u001b[0m').entries).toEqual(['a.ts'])
+  })
+
+  it('详情优先使用结构化上限与截断，原始值保留在其他详情', () => {
+    const truncation = {
+      truncated: true,
+      truncatedBy: 'bytes',
+      outputLines: 2,
+      outputBytes: 2048,
+      totalBytes: 10240,
+      maxBytes: 51200,
+    }
+    const details = lsDetailsOf({ entryLimitReached: 20, truncation, marker: 1 })
+    expect(details).toEqual({
+      entryLimitReached: 20,
+      truncation: '已显示 2 行 · 2.0 KB/10 KB · 上限 50 KB',
+      other: { marker: 1, truncation },
+    })
+    expect(lsDetailsOf(undefined)).toEqual({})
+    expect(lsDetailsOf(null)).toEqual({ other: null })
+    expect(lsDetailsOf('bad')).toEqual({ other: 'bad' })
+    // 非法上限值不进入专门字段，但仍可查。
+    expect(lsDetailsOf({ entryLimitReached: '20' })).toEqual({
+      other: { entryLimitReached: '20' },
+    })
+    expect(lsDetailsOf({ truncation: { truncated: false } }).other).toEqual({
+      truncation: { truncated: false },
+    })
+  })
+
+  it('上限提示只用一种来源，详情缺失时回落到输出提示', () => {
+    const notices = ['2 entries limit reached. Use limit=4 for more']
+    expect(lsLimitTextOf({ entryLimitReached: 2 }, notices)).toBe(
+      '已达 2 项上限，调大 limit 可查看更多',
+    )
+    expect(
+      lsLimitTextOf({ entryLimitReached: 2, truncation: '已显示 2/9 行 · 上限 9 行' }, notices),
+    ).toBe('已达 2 项上限，调大 limit 可查看更多 · 已显示 2/9 行 · 上限 9 行')
+    expect(lsLimitTextOf({}, notices)).toBe(notices[0])
+    expect(lsLimitTextOf({}, [])).toBeUndefined()
+  })
+
+  it('其他参数只保留未进入展示模型的字段', () => {
+    expect(otherArgumentsOf({ path: 'src', limit: 20, marker: true }, 'ls')).toEqual({
+      marker: true,
+    })
+    expect(otherArgumentsOf({ path: 'src' }, 'ls')).toBeUndefined()
+    expect(otherArgumentsOf({}, 'ls')).toBeUndefined()
+    expect(otherArgumentsOf({ limit: -1 }, 'ls')).toEqual({ limit: -1 })
+    expect(otherArgumentsOf({ path: 42 }, 'ls')).toEqual({ path: 42 })
+  })
+})
+
 describe('终端复制文本', () => {
   it('剥除前景、背景、字体与光标控制序列', () => {
-    expect(shellPlainText('\u001b[31m红\u001b[0m \u001b[1;48;2;1;2;3m背景\u001b[0m')).toBe('红 背景')
+    expect(shellPlainText('\u001b[31m红\u001b[0m \u001b[1;48;2;1;2;3m背景\u001b[0m')).toBe(
+      '红 背景',
+    )
     expect(shellPlainText('\u001b[2K\u001b[1Gprogress')).toBe('progress')
   })
 

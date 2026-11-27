@@ -70,6 +70,7 @@
 | 2 | [GUI 提问工具](iteration/2026-11/2026-11-28-feat-ask-user-question.md) | 已完成；单选、多选、自由作答及成组提交，协议 22 |
 | 3 | [会话 Todo](iteration/2026-11/2026-11-28-feat-session-todo.md) | 已完成；输入区实时显示任务进度，完成项保留且默认折叠，清单随当前分支恢复，协议 23 |
 | 4 | [消息流过程分组](iteration/2026-11/2026-11-28-feat-transcript-activity-groups.md) | 已完成；相邻 read/grep/find 与 edit/write 活动组、语义 Thinking 标题及折叠外错误摘要已验证 |
+| 5 | [常用工具调用展示](iteration/2026-11/2026-11-28-feat-tool-renderers.md) | 实施中；阶段 A `ls` 专属目录列表已实现并完成定向验证，后续按迭代分阶段推进 |
 
 [消息操作栏迭代](iteration/2026-11/2026-11-25-feat-message-actions.md)已完成：交付 OUT-01 消息复制子项及 SES-05 助手回复分叉入口；移除单条消息下载，加入回复统计。主 agent 验证 104 项定向测试、2 条 Chromium 流程及全仓类型检查。协议 20。完整会话导出与分享保持独立范围。
 

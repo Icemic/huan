@@ -4,7 +4,7 @@
  * 数据来自真实 Pi SDK：合成模型只决定工具调用，工具由隔离工作区内的真实
  * read/write/edit/bash 执行；不访问个人空间，也不使用付费模型。
  */
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
 import { E2E_HOST_URL } from './config.js'
@@ -638,4 +638,237 @@ test('活动组按类别折叠，摘要、错误与面板归属保持', async ({
   ).toContainText('no such file')
   await expandActivityGroup(page, 'read')
   await expect(activityGroup(page, 'read').locator('[data-slot="huan-tool-part"]')).toHaveCount(2)
+})
+
+/** 按发生顺序定位 ls 工具卡；同路径多次调用靠序号区分。 */
+const lsParts = (page: Page) =>
+  page
+    .locator('[data-slot="huan-tool-part"]')
+    .filter({ has: page.locator('[data-tool-name="ls"]') })
+
+const lsTrigger = (page: Page, index: number) =>
+  lsParts(page).nth(index).locator('[data-slot="trace-collapsible-trigger"]').first()
+
+test('ls 显示路径、条目与上限提示，错误与空目录保持可读', async ({ page, request }, testInfo) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const run = Date.now().toString(36)
+  const project = await createProject(request, `目录列表-${run}`)
+  const workspaceName = `目录列表工作区-${run}`
+  await createWorkspaceApi(request, workspaceName, [{ alias: 'p', path: project.path }])
+  await mkdir(join(project.path, 'src', 'nested'), { recursive: true })
+  await mkdir(join(project.path, 'empty-dir'), { recursive: true })
+  await writeFile(join(project.path, 'src', '.env'), 'KEY=1\n', 'utf8')
+  await writeFile(join(project.path, 'src', 'app.ts'), 'export const a = 1\n', 'utf8')
+  await writeFile(join(project.path, 'src', 'b.ts'), 'export const b = 2\n', 'utf8')
+  const sessionTitle = `目录列表-${run}`
+  const finalReply = `目录列表完成-${run}`
+
+  await openApp(page)
+  await startNewSession(page, workspaceName)
+  await selectModel(page)
+  await scriptTurns(request, [
+    { tool: { name: 'ls', args: { path: 'src' } } },
+    { tool: { name: 'ls', args: { path: 'src', limit: 2 } } },
+    { tool: { name: 'ls', args: { path: 'missing-dir' } } },
+    { tool: { name: 'ls', args: { path: 'empty-dir' } } },
+    { tool: { name: 'ls', args: {} } },
+    { text: finalReply },
+  ])
+  await sendMessage(page, sessionTitle)
+  await expect(assistantMessages(page).last()).toContainText(finalReply)
+
+  // 每个 ls 调用仍是独立工具行，不进入活动组。
+  await expect(lsParts(page)).toHaveCount(5)
+  await expect(page.locator('[data-slot="huan-activity-group"] [data-tool-name="ls"]')).toHaveCount(
+    0,
+  )
+
+  // 无 limit：标题只显示路径，展开后按行列出条目、目录带 `/` 后缀。
+  await expect(lsTrigger(page, 0)).toContainText('列出')
+  await expect(lsTrigger(page, 0)).toContainText('src')
+  await lsTrigger(page, 0).click()
+  const listing = page.locator('[data-slot="huan-ls-listing"]').last()
+  await expect(listing).toContainText('4 项')
+  await expect(listing).toContainText('.env')
+  await expect(listing).toContainText('app.ts')
+  await expect(listing).toContainText('b.ts')
+  await expect(listing.locator('li').last()).toHaveText('nested/')
+  await listing.hover()
+  await listing.getByRole('button', { name: '复制目录列表' }).click()
+  // 复制的是 SDK 原始输出，不是重新拼装后的列表。
+  await expect.poll(() => normalizedClipboard(page)).toBe('.env\napp.ts\nb.ts\nnested/')
+
+  // 显式 limit：标题标注上限，展开后给出条目数与上限提示；
+  // SDK 追加在输出末尾的提示行不作为条目重复展示。
+  await expect(lsTrigger(page, 1)).toContainText('最多 2 项')
+  await lsTrigger(page, 1).click()
+  const limitedPart = lsParts(page).nth(1)
+  const limited = page.locator('[data-slot="huan-ls-listing"]').last()
+  await expect(limited).toContainText('2 项')
+  await expect(limitedPart).toContainText('已达 2 项上限')
+  // SDK 提示行已转为中文上限提示，不在列表里重复出现。
+  await expect(limitedPart).not.toContainText('entries limit reached')
+  await limited.hover()
+  await limited.getByRole('button', { name: '复制目录列表' }).click()
+  await expect
+    .poll(() => normalizedClipboard(page))
+    .toMatch(/^\.env\napp\.ts\n[\s\S]*entries limit reached/)
+
+  // 失败：默认展开并显示 SDK 错误原文，不生成目录列表块。
+  const failed = lsParts(page).nth(2)
+  await expect(lsTrigger(page, 2)).toHaveAttribute('aria-expanded', 'true')
+  await expect(lsTrigger(page, 2)).toContainText('失败')
+  await expect(failed).toContainText('missing-dir')
+  await expect(failed).toContainText('Path not found')
+  await expect(failed.locator('[data-slot="huan-ls-listing"]')).toHaveCount(0)
+
+  // 空目录：显示空状态，不把 SDK 哨兵文本当成条目。
+  await lsTrigger(page, 3).click()
+  const empty = page.locator('[data-slot="huan-ls-listing"]').last()
+  await expect(empty).toContainText('空目录')
+  await expect(empty).toContainText('0 项')
+  await expect(empty).not.toContainText('empty directory')
+
+  // 省略 path：标题用 "." 表示会话起始目录。
+  await expect(lsTrigger(page, 4)).toContainText('.')
+  await lsTrigger(page, 4).click()
+  const rootListing = page.locator('[data-slot="huan-ls-listing"]').last()
+  await expect(rootListing).toContainText('empty-dir/')
+  await expect(rootListing).toContainText('src/')
+  await expect(rootListing).toContainText('2 项')
+
+  // 窄屏时侧栏仍保留可用宽度，目录项应正常换行且不产生页面横向滚动。
+  await page.setViewportSize({ width: 640, height: 900 })
+  await expect(lsTrigger(page, 1).getByText('最多 2 项')).toBeHidden()
+  await expect(limitedPart).toContainText('已达 2 项上限')
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    .toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('ls-narrow-640.png'), fullPage: true })
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.screenshot({ path: testInfo.outputPath('ls-light.png'), fullPage: true })
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.screenshot({ path: testInfo.outputPath('ls-dark.png'), fullPage: true })
+
+  // 重开历史后列表仍来自持久结果。
+  await page.reload()
+  await threadListItem(page, sessionTitle).click()
+  await lsTrigger(page, 0).click()
+  await expect(page.locator('[data-slot="huan-ls-listing"]').last()).toContainText('nested/')
+})
+
+test('导入的 ls 结果按详情展示截断，损坏参数回落通用 JSON', async ({ page, request }, testInfo) => {
+  const run = Date.now().toString(36)
+  const project = await createProject(request, `导入目录-${run}`)
+  const workspaceName = `导入目录工作区-${run}`
+  await createWorkspaceApi(request, workspaceName, [{ alias: 'p', path: project.path }])
+  const truncation = {
+    truncated: true,
+    truncatedBy: 'bytes',
+    outputLines: 2,
+    outputBytes: 2048,
+    totalBytes: 10240,
+    maxBytes: 51200,
+    lastLinePartial: false,
+  }
+  const timestamp = Date.now()
+  const entries: unknown[] = [
+    {
+      type: 'session',
+      version: 3,
+      id: `ls-import-${timestamp}`,
+      timestamp: new Date(timestamp).toISOString(),
+      cwd: project.path,
+    },
+  ]
+  const cases = [
+    {
+      args: { path: 'truncated-dir' },
+      output: 'first-entry.ts\nsecond-entry.ts',
+      details: { entryLimitReached: 500, truncation },
+    },
+    // path 明确不可读：保留通用参数/输出 JSON，不猜测目录。
+    { args: { path: 42 }, output: 'PATTERN-LESS', details: undefined },
+  ]
+  let parentId: string | null = null
+  for (const [index, item] of cases.entries()) {
+    const callId = `ls-call-${index}`
+    const assistantId = `ls-assistant-${index}`
+    const resultId = `ls-result-${index}`
+    entries.push(
+      {
+        type: 'message',
+        id: assistantId,
+        parentId,
+        timestamp: new Date(timestamp + index * 2 + 1).toISOString(),
+        message: {
+          role: 'assistant',
+          content: [{ type: 'toolCall', id: callId, name: 'ls', arguments: item.args }],
+          api: 'openai-completions',
+          provider: 'huan-test',
+          model: 'test-model-a',
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: 'toolUse',
+          timestamp: timestamp + index * 2 + 1,
+        },
+      },
+      {
+        type: 'message',
+        id: resultId,
+        parentId: assistantId,
+        timestamp: new Date(timestamp + index * 2 + 2).toISOString(),
+        message: {
+          role: 'toolResult',
+          toolCallId: callId,
+          toolName: 'ls',
+          content: [{ type: 'text', text: item.output }],
+          ...(item.details === undefined ? {} : { details: item.details }),
+          isError: false,
+          timestamp: timestamp + index * 2 + 2,
+        },
+      },
+    )
+    parentId = resultId
+  }
+  const sourcePath = testInfo.outputPath('ls-import.jsonl')
+  await writeFile(sourcePath, `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n`)
+
+  await openApp(page)
+  await page.getByRole('button', { name: '导入 JSONL', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '导入 JSONL 会话' })
+  await dialog.getByRole('combobox', { name: '目标工作区' }).click()
+  await page.getByRole('option', { name: workspaceName, exact: true }).click()
+  await dialog.getByLabel('服务端 JSONL 绝对路径').fill(sourcePath)
+  await dialog.getByRole('button', { name: '预览导入' }).click()
+  await expect(dialog.locator('[data-slot="huan-import-preview"]')).toBeVisible()
+  await dialog.getByRole('button', { name: '确认导入' }).click()
+  await expect(dialog.getByRole('status')).toContainText('会话已导入')
+  await dialog.getByRole('button', { name: '打开已导入会话' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  // 详情内的条目上限与字节截断各出现一次，原始详情仍可查。
+  await lsTrigger(page, 0).click()
+  const card = lsParts(page).nth(0)
+  await expect(card.locator('[data-slot="huan-ls-listing"]')).toContainText('2 项')
+  await expect(card).toContainText('已达 500 项上限')
+  await expect(card).toContainText('上限 50 KB')
+  await card.getByText('其他详情', { exact: true }).click()
+  await expect(card).toContainText('truncatedBy')
+
+  // 损坏参数：标题回到通用文案，参数以 JSON 展示。
+  const fallback = lsParts(page).nth(1)
+  const fallbackTrigger = fallback.locator('[data-slot="trace-collapsible-trigger"]').first()
+  await expect(fallbackTrigger).toContainText('已运行 ls')
+  await fallbackTrigger.click()
+  await expect(fallback).toContainText('参数')
+  await expect(fallback).toContainText('42')
+  await expect(fallback).toContainText('PATTERN-LESS')
+  await expect(fallback.locator('[data-slot="huan-ls-listing"]')).toHaveCount(0)
 })

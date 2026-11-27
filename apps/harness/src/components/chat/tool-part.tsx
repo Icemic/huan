@@ -1,7 +1,7 @@
 /**
  * 工具与 Thinking 过程展示：官方 Trace 单层折叠。
  *
- * read / write / edit / bash 使用专门内容与标题；其他工具、损坏参数与
+ * read / write / edit / bash / ls 使用专门内容与标题；其他工具、损坏参数与
  * 扩展工具保留通用参数/输出 JSON 回退。工具参数、输出、图片、子调用摘要
  * 和父子执行都在同一折叠内；等待交互的摘要留在折叠外，应答入口统一由
  * 输入区上方的 Host UI 请求区提供，避免同一请求出现两个答案入口。错误
@@ -17,6 +17,7 @@ import {
   FileOutputIcon,
   FilePenLineIcon,
   FileTextIcon,
+  FolderIcon,
   Loader2Icon,
   TerminalIcon,
   WrenchIcon,
@@ -198,6 +199,8 @@ function SpecializedToolIcon({ view }: { view: SpecializedToolView }) {
       return <FilePenLineIcon />
     case 'bash':
       return <TerminalIcon />
+    case 'ls':
+      return <FolderIcon />
   }
 }
 
@@ -211,6 +214,8 @@ function SpecializedAction({ view }: { view: SpecializedToolView }) {
       return <Trans>编辑</Trans>
     case 'bash':
       return <Trans>执行</Trans>
+    case 'ls':
+      return <Trans>列出</Trans>
   }
 }
 
@@ -344,18 +349,17 @@ function GenericTitleLine({
 }
 
 /**
- * 专门工具是否存在可展开内容；read 在运行中且尚无结果时不显示空折叠。
- * 此判断不解析大段文本，只检查字段是否存在。
+ * 专门工具是否存在可展开内容；read 与 ls 在运行中且尚无结果、
+ * 也没有其他可展示内容时不显示空折叠。此判断不解析大段文本，只检查字段是否存在。
  */
 const specializedHasBody = (part: HarnessToolViewPart, view: SpecializedToolView): boolean => {
-  if (view.kind !== 'read') return true
+  if (view.kind !== 'read' && view.kind !== 'ls') return true
   return (
     part.output !== undefined ||
     part.status !== 'running' ||
     specializedHasAttachments(part) ||
-    otherArgumentsOf(part.arguments, 'read') !== undefined ||
-    view.details.truncation !== undefined ||
-    view.details.other !== undefined
+    otherArgumentsOf(part.arguments, view.kind) !== undefined ||
+    Object.keys(view.details).length > 0
   )
 }
 

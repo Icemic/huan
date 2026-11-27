@@ -58,6 +58,12 @@ pnpm dev                                  # 终端 2：前端 → http://localho
 
 连续 read/grep/find 与 edit/write 可折叠并显示目标、数量、错误和已完成 Edit 差异摘要；Thinking 显示语义标题，单项错误摘要在折叠外可见。Todo、Ask User、Subagent 与普通正文沿用独立展示。主 agent 亲验75项聊天组件单测、应用/server/e2e 类型、4条消息流 Chromium 与定向 Biome；浅色和深色截图已读取。未运行全仓测试/build。
 
+### 常用工具调用展示（实施中）
+
+记录：[常用工具调用展示](iteration/2026-11/2026-11-28-feat-tool-renderers.md)
+
+阶段 A 已为 `ls` 增加路径/上限标题、目录条目、截断提示、复制和通用回退。主 agent 亲验81项聊天组件单测、Harness app/server/e2e 类型、6条消息流 Chromium 与定向 Biome；浅色、深色和640px窄屏截图已读取。未运行全仓测试/build，尚未提交。
+
 ### 消息操作栏
 
 [迭代记录](iteration/2026-11/2026-11-25-feat-message-actions.md)：助手可复制本轮 Markdown 或最终正文、从已结算回复分叉；移除单条消息下载，操作行显示历史统计。协议 20。

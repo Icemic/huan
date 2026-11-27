@@ -346,11 +346,11 @@ msgstr "关闭面板后登录继续；要终止请取消认证。"
 msgid "关闭面板后认证继续；要终止请点击取消认证"
 msgstr "关闭面板后认证继续；要终止请点击取消认证"
 
-#: src/components/chat/specialized-tool-parts.tsx:125
+#: src/components/chat/specialized-tool-parts.tsx:142
 msgid "其他参数"
 msgstr "其他参数"
 
-#: src/components/chat/specialized-tool-parts.tsx:128
+#: src/components/chat/specialized-tool-parts.tsx:145
 msgid "其他详情"
 msgstr "其他详情"
 
@@ -365,7 +365,7 @@ msgstr "最近活动"
 msgid "写入"
 msgstr "写入"
 
-#: src/components/chat/tool-part.tsx:209
+#: src/components/chat/tool-part.tsx:212
 msgid "写入"
 msgstr "写入"
 
@@ -390,6 +390,10 @@ msgstr "凭据说明"
 #: src/components/session-tree-dialog.tsx:661
 msgid "分支摘要"
 msgstr "分支摘要"
+
+#: src/components/chat/tool-part.tsx:218
+msgid "列出"
+msgstr "列出"
 
 #: src/components/session-dialogs.tsx:179
 #: src/components/workspace-sidebar.tsx:424
@@ -509,7 +513,7 @@ msgstr "压缩已取消"
 msgid "压缩预留 tokens"
 msgstr "压缩预留 tokens"
 
-#: src/components/chat/tool-part.tsx:480
+#: src/components/chat/tool-part.tsx:484
 msgid "参数"
 msgstr "参数"
 
@@ -685,7 +689,7 @@ msgstr "子会话暂无消息。"
 msgid "子会话正在启动，暂无消息。"
 msgstr "子会话正在启动，暂无消息。"
 
-#: src/components/chat/tool-part.tsx:262
+#: src/components/chat/tool-part.tsx:267
 msgid "子调用"
 msgstr "子调用"
 
@@ -839,7 +843,7 @@ msgstr "工具与图片"
 msgid "工具与资源"
 msgstr "工具与资源"
 
-#: src/components/chat/tool-part.tsx:468
+#: src/components/chat/tool-part.tsx:472
 msgid "工具仍在运行，以下为部分输出。"
 msgstr "工具仍在运行，以下为部分输出。"
 
@@ -847,7 +851,7 @@ msgstr "工具仍在运行，以下为部分输出。"
 msgid "工具关联："
 msgstr "工具关联："
 
-#: src/components/chat/tool-part.tsx:473
+#: src/components/chat/tool-part.tsx:477
 msgid "工具执行失败，未返回可读输出。"
 msgstr "工具执行失败，未返回可读输出。"
 
@@ -860,7 +864,7 @@ msgstr "工具版本"
 msgid "工具结果 {0}"
 msgstr "工具结果 {0}"
 
-#: src/components/chat/tool-part.tsx:525
+#: src/components/chat/tool-part.tsx:529
 msgid "工具详情"
 msgstr "工具详情"
 
@@ -1049,7 +1053,7 @@ msgstr "当前输入草稿不会带到新会话；切换后编辑器将显示所
 msgid "待做"
 msgstr "待做"
 
-#: src/components/chat/specialized-tool-parts.tsx:279
+#: src/components/chat/specialized-tool-parts.tsx:296
 msgid "待应用"
 msgstr "待应用"
 
@@ -1132,7 +1136,7 @@ msgstr "打开链接"
 msgid "打开验证页"
 msgstr "打开验证页"
 
-#: src/components/chat/tool-part.tsx:213
+#: src/components/chat/tool-part.tsx:216
 msgid "执行"
 msgstr "执行"
 
@@ -1262,10 +1266,12 @@ msgstr "无"
 msgid "无法读取工作区与会话列表，请检查宿主连接后重试。"
 msgstr "无法读取工作区与会话列表，请检查宿主连接后重试。"
 
-#: src/components/chat/specialized-tool-parts.tsx:163
-#: src/components/chat/specialized-tool-parts.tsx:196
-#: src/components/chat/specialized-tool-parts.tsx:356
-#: src/components/chat/specialized-tool-parts.tsx:433
+#: src/components/chat/specialized-tool-parts.tsx:180
+#: src/components/chat/specialized-tool-parts.tsx:213
+#: src/components/chat/specialized-tool-parts.tsx:373
+#: src/components/chat/specialized-tool-parts.tsx:450
+#: src/components/chat/specialized-tool-parts.tsx:497
+#: src/components/chat/specialized-tool-parts.tsx:543
 #: src/components/chat/user-shell-message.tsx:118
 #: src/components/runtime-operations.tsx:94
 msgid "无输出"
@@ -1304,17 +1310,17 @@ msgid "替代起始目录"
 msgstr "替代起始目录"
 
 #. placeholder {0}: input.segments.length
-#: src/components/chat/specialized-tool-parts.tsx:295
+#: src/components/chat/specialized-tool-parts.tsx:312
 msgid "替换内容 · {0} 处"
 msgstr "替换内容 · {0} 处"
 
 #. placeholder {0}: index + 1
-#: src/components/chat/specialized-tool-parts.tsx:303
+#: src/components/chat/specialized-tool-parts.tsx:320
 msgid "替换前 · {0}"
 msgstr "替换前 · {0}"
 
 #. placeholder {0}: index + 1
-#: src/components/chat/specialized-tool-parts.tsx:316
+#: src/components/chat/specialized-tool-parts.tsx:333
 msgid "替换后 · {0}"
 msgstr "替换后 · {0}"
 
@@ -1506,7 +1512,7 @@ msgstr "模型认证"
 msgid "正在保存标签…"
 msgstr "正在保存标签…"
 
-#: src/components/chat/tool-part.tsx:174
+#: src/components/chat/tool-part.tsx:175
 msgid "正在准备子任务…"
 msgstr "正在准备子任务…"
 
@@ -1745,15 +1751,19 @@ msgstr "确认重新读取文件"
 msgid "稍后处理"
 msgstr "稍后处理"
 
-#: src/components/chat/specialized-tool-parts.tsx:185
-#: src/components/chat/specialized-tool-parts.tsx:311
-#: src/components/chat/specialized-tool-parts.tsx:324
+#: src/components/chat/specialized-tool-parts.tsx:202
+#: src/components/chat/specialized-tool-parts.tsx:328
+#: src/components/chat/specialized-tool-parts.tsx:341
 msgid "空内容"
 msgstr "空内容"
 
-#: src/components/chat/specialized-tool-parts.tsx:245
+#: src/components/chat/specialized-tool-parts.tsx:262
 msgid "空内容 · 0 行"
 msgstr "空内容 · 0 行"
+
+#: src/components/chat/specialized-tool-parts.tsx:515
+msgid "空目录"
+msgstr "空目录"
 
 #: src/components/runtime-operations.tsx:266
 msgid "空闲"
@@ -1780,7 +1790,7 @@ msgstr "等待交互（{0}）"
 msgid "等待任务输出…"
 msgstr "等待任务输出…"
 
-#: src/components/chat/tool-part.tsx:457
+#: src/components/chat/tool-part.tsx:461
 #: src/components/subagent-task-card.tsx:137
 msgid "等待你的答复"
 msgstr "等待你的答复"
@@ -1850,7 +1860,7 @@ msgstr "缓存读取"
 msgid "编辑"
 msgstr "编辑"
 
-#: src/components/chat/tool-part.tsx:211
+#: src/components/chat/tool-part.tsx:214
 msgid "编辑"
 msgstr "编辑"
 
@@ -1962,7 +1972,7 @@ msgstr "请在环境变量或 models.json 中配置凭据。"
 msgid "读取"
 msgstr "读取"
 
-#: src/components/chat/tool-part.tsx:207
+#: src/components/chat/tool-part.tsx:210
 msgid "读取"
 msgstr "读取"
 
@@ -2067,7 +2077,7 @@ msgid "输入 {0}"
 msgstr "输入 {0}"
 
 #: src/components/chat/content-block.tsx:246
-#: src/components/chat/tool-part.tsx:503
+#: src/components/chat/tool-part.tsx:507
 #: src/components/composer-context-usage.tsx:221
 #: src/components/composer-context-usage.tsx:274
 msgid "输出"
