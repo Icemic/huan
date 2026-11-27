@@ -66,7 +66,7 @@
 
 | 顺序 | 迭代 | 状态 |
 | --- | --- | --- |
-| 1 | [会话标题](iteration/2026-11/2026-11-28-feat-session-titles.md)（SES-02 命名入口） | 已完成；首条文本发送后生成一次，会话操作可手动刷新，协议 21 |
+| 1 | [会话标题](iteration/2026-11/2026-11-28-feat-session-titles.md)（SES-02 命名入口） | 已完成；首条文本发送后生成一次，会话操作可手动刷新，标题输出上限修正见[bugfix](iteration/2026-11/2026-11-28-bugfix-session-title-length.md)，协议 21 |
 | 2 | [GUI 提问工具](iteration/2026-11/2026-11-28-feat-ask-user-question.md) | 已完成；单选、多选、自由作答及成组提交，协议 22 |
 | 3 | [会话 Todo](iteration/2026-11/2026-11-28-feat-session-todo.md) | 已完成；输入区实时显示任务进度，完成项保留且默认折叠，清单随当前分支恢复，协议 23 |
 

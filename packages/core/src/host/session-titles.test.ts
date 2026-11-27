@@ -43,6 +43,7 @@ type TitleFetchControl = {
   chatCalls: () => number
   titleCalls: () => number
   titleBodies: () => readonly string[]
+  titleRequests: () => readonly Record<string, unknown>[]
   /** 让后续聊天响应等待 `releaseChat()`。 */
   holdChat: () => void
   releaseChat: () => void
@@ -52,6 +53,7 @@ type TitleFetchControl = {
   /** 设置标题回复正文；默认按序号生成。 */
   setTitleReply: (text: string) => void
   failTitles: (fail: boolean) => void
+  truncateTitles: (truncate: boolean) => void
   unexpected: () => readonly string[]
   restore: () => void
 }
@@ -60,12 +62,14 @@ function installTitleFetch(): TitleFetchControl {
   const previous = globalThis.fetch
   const unexpected: string[] = []
   const titleBodies: string[] = []
+  const titleRequests: Record<string, unknown>[] = []
   let chatCalls = 0
   let titleCalls = 0
   let chatGate: Deferred | undefined
   let titleGate: Deferred | undefined
   let titleReply: string | undefined
   let titleFailure = false
+  let titleTruncated = false
 
   globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url =
@@ -85,8 +89,23 @@ function installTitleFetch(): TitleFetchControl {
     if (body.includes(SESSION_TITLE_PROMPT_MARKER)) {
       titleCalls += 1
       titleBodies.push(body)
+      const request = JSON.parse(body) as Record<string, unknown>
+      titleRequests.push(request)
       if (titleGate) await titleGate.promise
       if (titleFailure) return new Response('title failed', { status: 500 })
+      if (titleTruncated) {
+        const chunk = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`
+        return new Response(
+          `${chunk({
+            id: 'chatcmpl-huan-title-truncated',
+            object: 'chat.completion.chunk',
+            created: 0,
+            model: 'huan-test',
+            choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: 'length' }],
+          })}data: [DONE]\n\n`,
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        )
+      }
       return createTestSseResponse(titleReply ?? `合成标题 ${titleCalls}`)
     }
     chatCalls += 1
@@ -98,6 +117,7 @@ function installTitleFetch(): TitleFetchControl {
     chatCalls: () => chatCalls,
     titleCalls: () => titleCalls,
     titleBodies: () => [...titleBodies],
+    titleRequests: () => [...titleRequests],
     holdChat: () => {
       chatGate = deferred()
     },
@@ -119,6 +139,9 @@ function installTitleFetch(): TitleFetchControl {
     },
     failTitles: (fail) => {
       titleFailure = fail
+    },
+    truncateTitles: (truncate) => {
+      titleTruncated = truncate
     },
     unexpected: () => [...unexpected],
     restore: () => {
@@ -225,6 +248,10 @@ describe('自动标题', () => {
     }, '标题先写')
     expect(writing).toBe('标题先写')
     expect(fetchControl.titleCalls()).toBe(1)
+    expect(fetchControl.titleRequests()[0]).toMatchObject({
+      max_completion_tokens: 256,
+      reasoning_effort: 'off',
+    })
 
     fetchControl.releaseChat()
     await waitSettled(host, threadId, 2)
@@ -234,6 +261,22 @@ describe('自动标题', () => {
     await host.sendMessage(threadId, { content: '第二轮问题' })
     await waitSettled(host, threadId, 4)
     expect(fetchControl.titleCalls()).toBe(1)
+  })
+
+  it('标题输出被长度限制截断时只请求一次且不影响聊天', async () => {
+    const host = await openHost()
+    const created = await host.createThread()
+    const threadId = created.metadata.id
+    fetchControl.truncateTitles(true)
+
+    await host.sendMessage(threadId, { content: '标题请求输出长度边界' })
+    const snapshot = await waitSettled(host, threadId, 2)
+    expect(fetchControl.titleCalls()).toBe(1)
+    expect(await nameOf(host, threadId)).toBeUndefined()
+    expect(snapshot.metadata.title).toBe('标题请求输出长度边界')
+    expect(snapshot.messages.map((message) => (message as { role?: string }).role)).toContain(
+      'assistant',
+    )
   })
 
   it('已有显式名称的新会话与旧会话都不自动生成', async () => {

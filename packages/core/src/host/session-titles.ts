@@ -309,7 +309,11 @@ export class SessionTitles {
             { role: 'user', content: [{ type: 'text', text: input }], timestamp: Date.now() },
           ],
         },
-        { maxTokens: 64, cacheRetention: 'none', signal: controller.signal },
+        {
+          maxTokens: 256,
+          cacheRetention: 'none',
+          signal: controller.signal,
+        },
       )
       .result()
     const abort = () => controller.abort()
