@@ -46,6 +46,7 @@ import { cn } from '@/lib/utils'
 import { useChatStore, useHarnessApp, useSubagentStore } from '@/state/app-context'
 import { partOpenOf } from '@/state/chat-store'
 import { HighlightedCodeContent } from './highlighted-code'
+import { activityErrorTextOf, thinkingTitleOf } from './message-activity'
 import {
   SpecializedToolBody,
   type SpecializedToolView,
@@ -362,10 +363,12 @@ function ToolNodeView({
   node,
   threadId,
   depth,
+  showErrorSummary = true,
 }: {
   node: ToolNode
   threadId: string | undefined
   depth: number
+  showErrorSummary?: boolean
 }) {
   const { part, key } = node
   const pending = useServiceStore(
@@ -421,7 +424,21 @@ function ToolNodeView({
     <GenericTitleLine part={part} pending={pending} awaitingReply={awaitingReply} depth={depth} />
   )
 
-  if (!hasBody) return <Trace className="min-w-0">{line}</Trace>
+  if (!hasBody) {
+    return (
+      <Trace className="min-w-0">
+        {line}
+        {showErrorSummary && part.status === 'error' ? (
+          <p
+            data-slot="huan-activity-error"
+            className="text-destructive max-w-full min-w-0 text-xs leading-[18px] break-words whitespace-pre-wrap"
+          >
+            {activityErrorTextOf(part)}
+          </p>
+        ) : null}
+      </Trace>
+    )
+  }
 
   return (
     <Trace className="min-w-0">
@@ -532,6 +549,7 @@ function ToolNodeView({
                       node={child}
                       threadId={threadId}
                       depth={depth + 1}
+                      showErrorSummary={showErrorSummary}
                     />
                   ))}
                 </div>
@@ -540,20 +558,41 @@ function ToolNodeView({
           ) : null}
         </TraceCollapsibleContent>
       </TraceCollapsible>
+      {showErrorSummary && part.status === 'error' ? (
+        <p
+          data-slot="huan-activity-error"
+          className="text-destructive max-w-full min-w-0 text-xs leading-[18px] break-words whitespace-pre-wrap"
+        >
+          {activityErrorTextOf(part)}
+        </p>
+      ) : null}
     </Trace>
   )
 }
 
-export function ToolPart({ node, threadId }: { node: ToolNode; threadId: string | undefined }) {
+export function ToolPart({
+  node,
+  threadId,
+  showErrorSummary = true,
+}: {
+  node: ToolNode
+  threadId: string | undefined
+  showErrorSummary?: boolean
+}) {
   // 只在紧邻上一条工具行时抵消 8px，连续工具之间保留父级 12px 间距中的 4px。
   return (
     <div data-slot="huan-tool-part" className="min-w-0 [[data-slot=huan-tool-part]+&]:-mt-2">
-      <ToolNodeView node={node} threadId={threadId} depth={0} />
+      <ToolNodeView node={node} threadId={threadId} depth={0} showErrorSummary={showErrorSummary} />
     </div>
   )
 }
 
-/** Thinking 折叠：运行中默认展开，完成后收起；被过滤内容给出提示。 */
+/**
+ * Thinking 折叠：运行中默认展开，完成后收起。
+ *
+ * 折叠行使用从思考文本提取的语义标题（最近的 Markdown 标题或末段首行）；
+ * 被过滤或为空时如实说明，不臆造总结。展开后仍是原始思考文本。
+ */
 export function ThinkingPart({
   part,
   partKey,
@@ -565,18 +604,23 @@ export function ThinkingPart({
 }) {
   const open = useChatStore((state) => partOpenOf(state, partKey, running))
   const setOpen = useChatStore((state) => state.setPartOpen)
-  if (!part.text.trim()) return null
+  const title = thinkingTitleOf(part, running)
+  // 没有任何可展开的文本时只保留一行说明，不生成空折叠。
+  if (part.text.trim().length === 0) {
+    return (
+      <Trace className="min-w-0">
+        <TraceLine status={running ? 'running' : 'pending'} className="min-h-7">
+          <TraceTitle>{title}</TraceTitle>
+        </TraceLine>
+      </Trace>
+    )
+  }
   return (
     <Trace className="min-w-0">
       <TraceCollapsible open={open} onOpenChange={(next) => setOpen(partKey, next)}>
         <TraceCollapsibleTrigger className="gap-2">
           <TraceLine status={running ? 'running' : undefined} className="min-h-7">
-            <TraceTitle>
-              {running ? <Trans>思考中</Trans> : <Trans>思考完成</Trans>}
-              {part.redacted ? (
-                <span className="text-muted-foreground"> · 已隐藏部分内容</span>
-              ) : null}
-            </TraceTitle>
+            <TraceTitle className="whitespace-normal">{title}</TraceTitle>
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="whitespace-pre-wrap">

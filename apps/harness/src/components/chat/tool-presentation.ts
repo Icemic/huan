@@ -7,6 +7,7 @@
  */
 
 import stripAnsi from 'strip-ansi'
+import { parseDiff } from './code-diff'
 
 export interface ReadToolInput {
   path: string
@@ -189,6 +190,21 @@ export const lineCountOf = (content: string): number => {
   if (content.length === 0) return 0
   const withoutTrailingNewline = content.endsWith('\n') ? content.slice(0, -1) : content
   return withoutTrailingNewline.split('\n').length
+}
+
+/** 已完成编辑的增删行摘要；只采用结果中的可识别补丁。 */
+export const editDiffSummaryOf = (details: unknown): string | undefined => {
+  const diff = editDetailsOf(details).diff
+  if (!diff) return undefined
+  const parsed = parseDiff(diff)
+  if (parsed.hunks.length === 0) return undefined
+  let added = 0
+  let removed = 0
+  for (const line of parsed.lines) {
+    if (line.kind === 'added') added += 1
+    if (line.kind === 'removed') removed += 1
+  }
+  return `+${added} −${removed}`
 }
 
 /** 收起的命令只显示第一行；存在后续行时追加省略号。 */

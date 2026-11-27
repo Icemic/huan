@@ -43,6 +43,20 @@ const toolTrigger = (page: Page, text: string) =>
     .getByRole('button', { name: new RegExp(text.replaceAll('.', '\\.').replaceAll(' ', '\\s*')) })
     .last()
 
+/** 活动组：只按类别定位，避免摘要文本变化导致选择器失效。 */
+const activityGroup = (page: Page, category: 'read' | 'edit') =>
+  page.locator(`[data-slot="huan-activity-group"][data-activity-category="${category}"]`).last()
+
+const activityTrigger = (page: Page, category: 'read' | 'edit') =>
+  activityGroup(page, category).locator('[data-slot="trace-collapsible-trigger"]').first()
+
+/** 展开活动组；组默认折叠，展开后才渲染原有逐项工具卡片。 */
+async function expandActivityGroup(page: Page, category: 'read' | 'edit'): Promise<void> {
+  const trigger = activityTrigger(page, category)
+  if ((await trigger.getAttribute('aria-expanded')) === 'false') await trigger.click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+}
+
 const normalizedClipboard = async (page: Page): Promise<string> =>
   (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')
 
@@ -208,6 +222,15 @@ test('内置 read/write/edit/bash 使用专门内容并保留原文复制', asyn
   ])
   await sendMessage(page, `边界工具-${run}`)
   await expect(assistantMessages(page).last()).toContainText('边界验证完成')
+  // 连续的 write 与 edit 折叠为写入组；摘要保留文件名、行数与失败状态。
+  const boundaryGroup = activityGroup(page, 'edit')
+  await expect(boundaryGroup).toContainText('2 项')
+  await expect(boundaryGroup).toContainText('empty.ts（0 行）')
+  await expect(boundaryGroup).toContainText('sample.ts（2 处）')
+  await expect(boundaryGroup).toContainText('1 个失败')
+  await expect(boundaryGroup.locator('[data-slot="huan-activity-error"]')).toContainText('edits[0]')
+  await expect(boundaryGroup.locator('[data-slot="huan-tool-part"]')).toHaveCount(0)
+  await expandActivityGroup(page, 'edit')
   await toolTrigger(page, '写入 empty.ts').click()
   const emptyCard = page.locator('[data-slot="huan-write-content"]').last()
   await expect(emptyCard).toContainText('空内容 · 0 行')
@@ -419,6 +442,10 @@ test('导入历史保留零值、空值及 SDK 支持的工具参数形状', asy
   await dialog.getByRole('button', { name: '打开已导入会话' }).click()
   await expect(dialog).toHaveCount(0)
 
+  // 相邻同类调用已折叠为活动组；展开后仍是原有逐项工具卡片。
+  await expandActivityGroup(page, 'read')
+  await expandActivityGroup(page, 'edit')
+
   for (const [index, item] of cases.entries()) {
     const card = page.locator('[data-slot="huan-tool-part"]').filter({
       has: page.locator(`[data-tool-call-id="call-${index}"]`),
@@ -442,4 +469,173 @@ test('导入历史保留零值、空值及 SDK 支持的工具参数形状', asy
     if (index === 4) await expect(card.locator('[data-slot="huan-command-block"]')).toBeVisible()
     if (index >= 6) await expect(card.locator('[data-slot="huan-edit-before"]')).toBeVisible()
   }
+})
+
+test('活动组按类别折叠，摘要、错误与面板归属保持', async ({ page, request }, testInfo) => {
+  const run = Date.now().toString(36)
+  const project = await createProject(request, `活动组-${run}`)
+  const workspaceName = `活动组工作区-${run}`
+  await createWorkspaceApi(request, workspaceName, [{ alias: 'p', path: project.path }])
+  await writeFile(
+    join(project.path, 'activity.ts'),
+    ['const one = 1', 'const two = 2', ''].join('\n'),
+    'utf8',
+  )
+  const finalReply = `活动组完成-${run}`
+  const taskSubject = `分组任务-${run}`
+
+  await openApp(page)
+  await startNewSession(page, workspaceName)
+  await selectModel(page)
+
+  await scriptTurns(request, [
+    { tool: { name: 'read', args: { path: 'activity.ts' } } },
+    { tool: { name: 'read', args: { path: 'missing-activity.ts' } } },
+    // Bash 运行期间读取组已存在且仍折叠：手动展开后不会被后续事件重置。
+    { tool: { name: 'bash', args: { command: 'node -e "setTimeout(()=>{},2000)"' } } },
+    { tool: { name: 'todo', args: { action: 'create', tasks: [{ subject: taskSubject }] } } },
+    {
+      tool: {
+        name: 'edit',
+        args: {
+          path: 'activity.ts',
+          edits: [{ oldText: 'const two = 2', newText: 'const two = 20' }],
+        },
+      },
+    },
+    {
+      tool: {
+        name: 'write',
+        args: { path: 'activity-new.ts', content: 'export const added = true\n' },
+      },
+    },
+    {
+      tool: {
+        name: 'ask_user_question',
+        args: {
+          title: '是否继续',
+          questions: [
+            {
+              id: 'go',
+              header: '继续',
+              question: '是否继续执行？',
+              kind: 'single',
+              options: [
+                { id: 'yes', label: '继续' },
+                { id: 'no', label: '停止' },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    { text: finalReply },
+  ])
+  await sendMessage(page, `活动组-${run}`)
+
+  // 读取：连续两次调用折叠为一组，摘要含目标与失败状态。
+  const readGroup = activityGroup(page, 'read')
+  await expect(readGroup).toContainText('读取')
+  await expect(readGroup).toContainText('2 项')
+  await expect(readGroup).toContainText('activity.ts')
+  await expect(readGroup).toContainText('missing-activity.ts')
+  await expect(readGroup).toContainText('1 个失败')
+  const readError = readGroup.locator('[data-slot="huan-activity-error"]')
+  await expect(readError).toBeVisible()
+  await expect(readError).toContainText('no such file')
+  // 折叠时成员工具行不在组外重复绘制。
+  await expect(readGroup.locator('[data-slot="huan-tool-part"]')).toHaveCount(0)
+
+  // 折叠态截图：组头摘要与组外错误短摘要可见。
+  await page.screenshot({ path: testInfo.outputPath('activity-group-collapsed-light.png') })
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.screenshot({ path: testInfo.outputPath('activity-group-collapsed-dark.png') })
+  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+
+  // 运行中手动展开：后续工具、问卷与结算事件不得重置选择。
+  const readTrigger = activityTrigger(page, 'read')
+  await readTrigger.click()
+  await expect(readTrigger).toHaveAttribute('aria-expanded', 'true')
+  await expect(readGroup.locator('[data-slot="huan-tool-part"]')).toHaveCount(2)
+  await expect(readGroup.locator('[data-tool-name="read"]')).toHaveCount(2)
+  // 组内仍保留“错误默认展开”的逐项语义。
+  await expect(
+    readGroup.locator('[data-slot="huan-tool-part"] [aria-expanded="true"]'),
+  ).toHaveCount(1)
+  const questionnaire = page.locator('[data-slot="huan-questionnaire"]')
+  await expect(questionnaire).toBeVisible()
+  await expect(readTrigger).toHaveAttribute('aria-expanded', 'true')
+
+  // 收起后错误摘要仍然可见，不会因为折叠而隐藏失败信息。
+  await readTrigger.click()
+  await expect(readTrigger).toHaveAttribute('aria-expanded', 'false')
+  await expect(readGroup.locator('[data-slot="huan-tool-part"]')).toHaveCount(0)
+  await expect(readError).toBeVisible()
+
+  // Bash 与问卷保持单项工具行，不进入活动组。
+  await expect(
+    page.locator('[data-slot="huan-activity-group"] [data-tool-name="bash"]'),
+  ).toHaveCount(0)
+  await expect(page.locator('[data-tool-name="bash"]')).toHaveCount(1)
+  await expect(
+    page.locator('[data-slot="huan-activity-group"] [data-tool-name="ask_user_question"]'),
+  ).toHaveCount(0)
+
+  // Todo 仍在输入区上方的固定面板，不进入消息组。
+  const todo = page.locator('[data-slot="huan-todo-progress"]')
+  await expect(todo).toBeVisible()
+  await expect(todo).toHaveAttribute('data-count', '1')
+  await expect(todo).toHaveAttribute('data-completed', '0')
+  await expect(
+    page.locator('[data-slot="huan-chat-messages"] [data-slot="huan-todo-progress"]'),
+  ).toHaveCount(0)
+
+  // 写入组：摘要保留每个文件名与已投影的行数/差异计数。
+  const editGroup = activityGroup(page, 'edit')
+  await expect(editGroup).toContainText('编辑与写入')
+  await expect(editGroup).toContainText('2 项')
+  await expect(editGroup).toContainText('activity.ts（+1 −1）')
+  await expect(editGroup).toContainText('activity-new.ts（1 行）')
+  await expect(editGroup.locator('[data-slot="huan-tool-part"]')).toHaveCount(0)
+
+  // 作答问卷后本轮结束，展开写入组显示原有逐项卡片与差异内容。
+  await questionnaire.getByRole('radio', { name: /继续/ }).click()
+  await questionnaire.getByRole('button', { name: '提交' }).click()
+  await expect(questionnaire).toHaveCount(0)
+  await expect(assistantMessages(page).last()).toContainText(finalReply)
+  await expandActivityGroup(page, 'edit')
+  await toolTrigger(page, '编辑 activity.ts').click()
+  await expect(page.locator('[data-slot="huan-edit-diff"]').last()).toContainText('const two = 20')
+  await toolTrigger(page, '写入 activity-new.ts').click()
+  await expect(page.locator('[data-slot="huan-write-content"]').last()).toContainText(
+    'export const added = true',
+  )
+  await expect(readTrigger).toHaveAttribute('aria-expanded', 'false')
+
+  // 窄列换行：两个文件名都在摘要里，且不产生横向滚动。
+  await page.setViewportSize({ width: 390, height: 900 })
+  await expect(editGroup).toContainText('activity-new.ts')
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    .toBe(true)
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.screenshot({
+    path: testInfo.outputPath('activity-groups-light.png'),
+    fullPage: true,
+  })
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  await page.screenshot({ path: testInfo.outputPath('activity-groups-dark.png'), fullPage: true })
+  await page.evaluate(() => document.documentElement.classList.remove('dark'))
+
+  // 冷读后组按默认折叠恢复，不跨窗口保留手动状态。
+  await page.reload()
+  await threadListItem(page, `活动组-${run}`).click()
+  await expect(activityTrigger(page, 'read')).toHaveAttribute('aria-expanded', 'false')
+  await expect(activityGroup(page, 'read').locator('[data-slot="huan-tool-part"]')).toHaveCount(0)
+  await expect(
+    activityGroup(page, 'read').locator('[data-slot="huan-activity-error"]'),
+  ).toContainText('no such file')
+  await expandActivityGroup(page, 'read')
+  await expect(activityGroup(page, 'read').locator('[data-slot="huan-tool-part"]')).toHaveCount(2)
 })

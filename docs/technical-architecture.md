@@ -115,6 +115,8 @@ apps/harness
 
 最近完整运行的统计由core的RunMetricsRecorder独立实例采集，以单调时钟覆盖agent_start到agent_settled，重试继续累加自身助手消息usage.output。开始、每500ms运行中更新与结算经run_metrics事件广播，metadata快照用于重连。流式usage按当前响应累计快照替换，响应结束加入本轮已完成量；工具等待期间耗时继续增长，结束与释放会话时清除更新器。主会话在会话文件旁保存`<sessionFile>.huan-metrics.json`，以Pi结束节点ID关联当前分支，随会话删除；子任务复用task.json及父工具结果。统计文件不改变Pi消息树和压缩切点，单独导入或分叉新文件时旧统计缺失。前端仅计算输出与耗时之比并格式化，不独立计时。详见[本轮运行速度](iteration/2026-11/2026-11-05-feat-run-token-speed.md)。
 
+消息正文渲染继续遵循 Pi `parts` 顺序；应用展示层将相邻 `read/grep/find` 与 `edit/write` 合并为活动组，thread/message/首个 toolCallId 组成稳定折叠 key，窗口 chat store 持有开关。单项或分组错误短摘要在折叠外显示，展开复用既有工具 renderer；Thinking 标题从已投影文本确定性提取。分组不修改消息协议投影、Pi JSONL 或模型上下文。Todo、Ask User、Subagent 和 compaction 保持独立展示。详见[消息流活动分组迭代](iteration/2026-11/2026-11-28-feat-transcript-activity-groups.md)。
+
 ### 3.2.3 会话树与结构导航
 
 浏览器保持服务端先序节点顺序，以O(n)非递归索引生成分叉缩进、折叠与筛选后的可见行。展开ID集合归sessions feature store，首次加载展开活动路径，同leaf刷新保留手动操作；搜索只临时揭示命中分支。虚拟列表采用@tanstack/react-virtual，复用官方ScrollArea唯一Viewport，动态测量包含标签编辑的行高，按可见索引定位；leaf被类型过滤隐藏时定位最近可见祖先。展示状态不写入Pi或sidecar。
