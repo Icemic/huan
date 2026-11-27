@@ -1,5 +1,5 @@
 /**
- * 内置文件/命令工具的参数与结果形状解析。
+ * 内置文件、命令与工具发现类调用的参数/结果形状解析。
  *
  * 只做纯转换：主要字段可读即生成展示模型，未知或非法可选值留给“其他参数/
  * 其他详情”回退；主要字段形状不符时返回 undefined，由调用方继续使用通用
@@ -319,7 +319,18 @@ export const commandSummaryOf = (command: string): string => {
 /** 标准参数之外的未知字段；没有剩余字段时返回 undefined。 */
 export const otherArgumentsOf = (
   args: Record<string, unknown>,
-  tool: 'read' | 'write' | 'edit' | 'bash' | 'ls' | 'grep' | 'find' | 'todo' | 'ask_user_question',
+  tool:
+    | 'read'
+    | 'write'
+    | 'edit'
+    | 'bash'
+    | 'ls'
+    | 'grep'
+    | 'find'
+    | 'todo'
+    | 'ask_user_question'
+    | 'codemode'
+    | 'tool_search',
 ): unknown => {
   const known: Record<typeof tool, readonly string[]> = {
     read: [
@@ -365,6 +376,8 @@ export const otherArgumentsOf = (
       ...(typeof args.title === 'string' && args.title.trim().length > 0 ? ['title'] : []),
       ...(isHarnessQuestions(args.questions) ? ['questions'] : []),
     ],
+    codemode: ['code'],
+    tool_search: ['query', ...(positiveInteger(args.limit) ? ['limit'] : [])],
   }
   // 只有实际进入展示模型的值才算已知；null 与非法值继续留在其他参数。
   const rest = withoutKeys(args, known[tool]) ?? {}
@@ -1301,6 +1314,212 @@ export const questionnaireSummaryOf = (
         ...(answer?.text === undefined ? {} : { text: answer.text }),
       }
     }),
+  }
+}
+
+/**
+ * codemode 工具参数。
+ *
+ * SDK 的 schema 只有 `{ code: string }`：原始 JavaScript 源码，不做 JSON/代码块
+ * 归一，也不接受 `script` 等别名。这里保持同一约定，脚本逐字展示与复制。
+ */
+export interface CodemodeToolInput {
+  code: string
+}
+
+/** codemode 参数：code 必须是字符串；空脚本也是明确输入。 */
+export const codemodeToolInputOf = (
+  args: Record<string, unknown>,
+): CodemodeToolInput | undefined => {
+  const { code } = args
+  if (typeof code !== 'string') return undefined
+  return { code }
+}
+
+/** 标题长度上限；只截断标题里的摘要，脚本正文保持逐字。 */
+const SCRIPT_SUMMARY_LIMIT = 80
+
+/** 收起时的脚本摘要：首个非空行（去掉行首尾空白），过长时截断。 */
+export const codemodeScriptSummaryOf = (code: string): string | undefined => {
+  for (const line of code.split('\n')) {
+    const text = line.trim()
+    if (text.length === 0) continue
+    return text.length > SCRIPT_SUMMARY_LIMIT ? `${text.slice(0, SCRIPT_SUMMARY_LIMIT)}…` : text
+  }
+  return undefined
+}
+
+/**
+ * SDK 脚本结果头部：`Script completed|failed`、墙钟时间与 `Output:`。
+ *
+ * 只有选项校验失败等拒绝路径没有头部，此时整段输出按原文展示。
+ */
+const CODEMODE_HEADER = /^Script (?:completed|failed)\nWall time (\d+(?:\.\d+)?) seconds\nOutput:\n/
+
+export interface CodemodeResult {
+  /** SDK 头部的墙钟时间，保留小数位。 */
+  wallTime?: string
+  /** 剥离头部后的原始输出；`Script error:` 段落与截断提示仍逐字保留。 */
+  body: string
+}
+
+/**
+ * 脚本结果：只剥离头部，便于正文顶格展示。
+ *
+ * 头部之外的内容（脚本输出、错误段、截断提示与完整输出路径提示）一律不改写，
+ * 调用方另用原始输出提供完整复制。
+ */
+export const codemodeResultOf = (output: string | undefined): CodemodeResult => {
+  if (output === undefined || output.length === 0) return { body: '' }
+  const header = CODEMODE_HEADER.exec(output)
+  if (header === null) return { body: output }
+  return { wallTime: `${header[1]}s`, body: output.slice(header[0].length) }
+}
+
+/** codemode 结果详情；子调用原文中未投影的字段仍可在其他详情查看。 */
+export interface CodemodeDetails {
+  /** 输出被截断时 SDK 落盘完整输出的路径。 */
+  fullOutputPath?: string
+  /** 未专门展示的其余详情。 */
+  other?: unknown
+}
+
+/** codemode 详情：只提取完整输出路径；保留非空原始调用记录。 */
+export const codemodeDetailsOf = (details: unknown): CodemodeDetails => {
+  if (details === undefined) return {}
+  if (!isRecord(details)) return { other: details }
+  const { fullOutputPath, calls, ...rest } = details
+  const path = nonEmptyString(fullOutputPath) ? fullOutputPath : undefined
+  const other: Record<string, unknown> = { ...rest }
+  if (calls !== undefined && !(Array.isArray(calls) && calls.length === 0)) other.calls = calls
+  if (fullOutputPath !== undefined && path === undefined) other.fullOutputPath = fullOutputPath
+  return {
+    ...(path === undefined ? {} : { fullOutputPath: path }),
+    ...(hasKeys(other) ? { other } : {}),
+  }
+}
+
+/** tool_search 工具参数；与 SDK 一致，limit 只接受正整数。 */
+export interface ToolSearchToolInput {
+  query: string
+  limit?: number
+}
+
+/** tool_search 参数：query 是主字段，可读才专门展示。 */
+export const toolSearchToolInputOf = (
+  args: Record<string, unknown>,
+): ToolSearchToolInput | undefined => {
+  const { query, limit } = args
+  if (typeof query !== 'string') return undefined
+  return { query, ...(positiveInteger(limit) ? { limit } : {}) }
+}
+
+/** SDK 空结果哨兵；只用于识别，不翻译原始输出。 */
+const SDK_TOOL_SEARCH_EMPTY = 'No matching tools found.'
+/** 结果首行；数量与 details.loaded 一致时才算已展示的计数。 */
+const TOOL_SEARCH_HEADER = /^Loaded (\d+) tools?\. They are available from your next call:$/
+/** 结果明细行：`- 名称: 简短说明`；名称里不含 `: `，非贪婪取第一处分隔符。 */
+const TOOL_SEARCH_ENTRY = /^- (.*?): ?(.*)$/
+
+/** 一个已加载工具；说明只在名称能对应 SDK 文本时给出。 */
+export interface ToolSearchLoadedTool {
+  name: string
+  description?: string
+}
+
+/** tool_search 结果详情；`loaded` 是已加载工具名的权威来源。 */
+export interface ToolSearchDetails {
+  /** 已加载工具名；缺失表示结果详情不可读，调用方展示原始输出。 */
+  loaded?: readonly string[]
+  other?: unknown
+}
+
+/** 详情：只采用完整可读的 loaded 数组，其余字段始终可查。 */
+export const toolSearchDetailsOf = (details: unknown): ToolSearchDetails => {
+  if (details === undefined) return {}
+  if (!isRecord(details)) return { other: details }
+  const { loaded, ...rest } = details
+  let names: string[] | undefined
+  if (Array.isArray(loaded)) {
+    names = []
+    const seen = new Set<string>()
+    for (const item of loaded) {
+      if (!nonEmptyString(item) || seen.has(item)) {
+        names = undefined
+        break
+      }
+      seen.add(item)
+      names.push(item)
+    }
+  }
+  const other: Record<string, unknown> = { ...rest }
+  if (loaded !== undefined && names === undefined) other.loaded = loaded
+  return {
+    ...(names === undefined ? {} : { loaded: names }),
+    ...(hasKeys(other) ? { other } : {}),
+  }
+}
+
+export interface ToolSearchResult {
+  /** 已加载工具，按 details.loaded 顺序；名称权威来自详情。 */
+  loaded?: readonly ToolSearchLoadedTool[]
+  /** 无法可靠对应到已加载名称的输出行，按原文保留。 */
+  unparsed: readonly string[]
+  /** SDK 空结果哨兵或已加载列表为空。 */
+  empty: boolean
+}
+
+/**
+ * tool_search 结果：名称与顺序只听 details.loaded，输出只补充简短说明。
+ *
+ * 输出里出现的名称必须与 loaded 完全一致才采用说明；对不上的行按原文保留，
+ * 不据此推断已加载工具。详情不可读时不做任何解析，由调用方展示原始输出。
+ */
+export const toolSearchResultOf = (
+  details: ToolSearchDetails,
+  output: string | undefined,
+): ToolSearchResult => {
+  const text = output === undefined ? '' : stripAnsi(output)
+  const trimmed = text.trim()
+  const names = details.loaded
+  if (names === undefined) return { unparsed: [], empty: trimmed === SDK_TOOL_SEARCH_EMPTY }
+  // 空结果只有 SDK 空哨兵，不算未识别的输出行。
+  if (names.length === 0) {
+    return {
+      loaded: [],
+      unparsed: trimmed.length === 0 || trimmed === SDK_TOOL_SEARCH_EMPTY ? [] : [trimmed],
+      empty: true,
+    }
+  }
+  const descriptions = new Map<string, string>()
+  const unparsed: string[] = []
+  const known = new Set(names)
+  let headerSeen = false
+  for (const line of trimmed.split('\n')) {
+    if (line.length === 0) continue
+    if (!headerSeen) {
+      const header = TOOL_SEARCH_HEADER.exec(line)
+      if (header !== null && Number(header[1]) === names.length) {
+        headerSeen = true
+        continue
+      }
+    }
+    const entry = TOOL_SEARCH_ENTRY.exec(line)
+    const name = entry?.[1]
+    if (name === undefined || !known.has(name) || descriptions.has(name)) {
+      unparsed.push(line)
+      continue
+    }
+    const description = entry?.[2]?.trim()
+    if (description !== undefined && description.length > 0) descriptions.set(name, description)
+  }
+  return {
+    loaded: names.map((name) => ({
+      name,
+      ...(descriptions.has(name) ? { description: descriptions.get(name) } : {}),
+    })),
+    unparsed,
+    empty: false,
   }
 }
 

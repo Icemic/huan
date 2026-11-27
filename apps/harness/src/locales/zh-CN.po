@@ -346,11 +346,11 @@ msgstr "关闭面板后登录继续；要终止请取消认证。"
 msgid "关闭面板后认证继续；要终止请点击取消认证"
 msgstr "关闭面板后认证继续；要终止请点击取消认证"
 
-#: src/components/chat/specialized-tool-parts.tsx:211
+#: src/components/chat/specialized-tool-parts.tsx:253
 msgid "其他参数"
 msgstr "其他参数"
 
-#: src/components/chat/specialized-tool-parts.tsx:214
+#: src/components/chat/specialized-tool-parts.tsx:256
 msgid "其他详情"
 msgstr "其他详情"
 
@@ -365,7 +365,7 @@ msgstr "最近活动"
 msgid "写入"
 msgstr "写入"
 
-#: src/components/chat/tool-part.tsx:243
+#: src/components/chat/tool-part.tsx:250
 msgid "写入"
 msgstr "写入"
 
@@ -391,12 +391,12 @@ msgstr "凭据说明"
 msgid "分支摘要"
 msgstr "分支摘要"
 
-#: src/components/chat/tool-part.tsx:228
-#: src/components/chat/tool-part.tsx:249
+#: src/components/chat/tool-part.tsx:235
+#: src/components/chat/tool-part.tsx:256
 msgid "列出"
 msgstr "列出"
 
-#: src/components/chat/tool-part.tsx:224
+#: src/components/chat/tool-part.tsx:231
 msgid "创建"
 msgstr "创建"
 
@@ -410,7 +410,7 @@ msgstr "创建时间"
 msgid "创建独立分支"
 msgstr "创建独立分支"
 
-#: src/components/chat/tool-part.tsx:232
+#: src/components/chat/tool-part.tsx:239
 #: src/components/pi-mcp-panel.tsx:1188
 #: src/components/session-actions-menu.tsx:259
 msgid "删除"
@@ -463,7 +463,7 @@ msgstr "加入工作区"
 msgid "助手 {0}"
 msgstr "助手 {0}"
 
-#: src/components/chat/specialized-tool-parts.tsx:656
+#: src/components/chat/specialized-tool-parts.tsx:698
 msgid "匹配结果"
 msgstr "匹配结果"
 
@@ -523,7 +523,11 @@ msgstr "压缩已取消"
 msgid "压缩预留 tokens"
 msgstr "压缩预留 tokens"
 
-#: src/components/chat/tool-part.tsx:536
+#: src/components/chat/specialized-tool-parts.tsx:1181
+msgid "原始输出"
+msgstr "原始输出"
+
+#: src/components/chat/tool-part.tsx:549
 msgid "参数"
 msgstr "参数"
 
@@ -656,7 +660,7 @@ msgstr "回到底部"
 msgid "在下方输入内容，继续这个会话。"
 msgstr "在下方输入内容，继续这个会话。"
 
-#: src/components/chat/specialized-tool-parts.tsx:936
+#: src/components/chat/specialized-tool-parts.tsx:978
 msgid "在输入区上方的问卷中作答"
 msgstr "在输入区上方的问卷中作答"
 
@@ -703,7 +707,7 @@ msgstr "子会话暂无消息。"
 msgid "子会话正在启动，暂无消息。"
 msgstr "子会话正在启动，暂无消息。"
 
-#: src/components/chat/tool-part.tsx:306
+#: src/components/chat/tool-part.tsx:317
 msgid "子调用"
 msgstr "子调用"
 
@@ -857,7 +861,7 @@ msgstr "工具与图片"
 msgid "工具与资源"
 msgstr "工具与资源"
 
-#: src/components/chat/tool-part.tsx:524
+#: src/components/chat/tool-part.tsx:537
 msgid "工具仍在运行，以下为部分输出。"
 msgstr "工具仍在运行，以下为部分输出。"
 
@@ -865,7 +869,7 @@ msgstr "工具仍在运行，以下为部分输出。"
 msgid "工具关联："
 msgstr "工具关联："
 
-#: src/components/chat/tool-part.tsx:529
+#: src/components/chat/tool-part.tsx:542
 msgid "工具执行失败，未返回可读输出。"
 msgstr "工具执行失败，未返回可读输出。"
 
@@ -878,7 +882,7 @@ msgstr "工具版本"
 msgid "工具结果 {0}"
 msgstr "工具结果 {0}"
 
-#: src/components/chat/tool-part.tsx:581
+#: src/components/chat/tool-part.tsx:594
 msgid "工具详情"
 msgstr "工具详情"
 
@@ -895,6 +899,10 @@ msgstr "工具调用失败"
 #: src/components/workspace-manager.tsx:70
 msgid "已信任"
 msgstr "已信任"
+
+#: src/components/chat/specialized-tool-parts.tsx:1204
+msgid "已加载工具"
+msgstr "已加载工具"
 
 #: src/components/chat/composer.tsx:156
 msgid "已取回队列，但输入框已有新内容"
@@ -1067,7 +1075,7 @@ msgstr "当前输入草稿不会带到新会话；切换后编辑器将显示所
 msgid "待做"
 msgstr "待做"
 
-#: src/components/chat/specialized-tool-parts.tsx:365
+#: src/components/chat/specialized-tool-parts.tsx:407
 msgid "待应用"
 msgstr "待应用"
 
@@ -1150,7 +1158,8 @@ msgstr "打开链接"
 msgid "打开验证页"
 msgstr "打开验证页"
 
-#: src/components/chat/tool-part.tsx:247
+#: src/components/chat/tool-part.tsx:254
+#: src/components/chat/tool-part.tsx:266
 msgid "执行"
 msgstr "执行"
 
@@ -1200,11 +1209,11 @@ msgstr "提交"
 msgid "提交回填"
 msgstr "提交回填"
 
-#: src/components/chat/tool-part.tsx:257
+#: src/components/chat/tool-part.tsx:264
 msgid "提问"
 msgstr "提问"
 
-#: src/components/chat/tool-part.tsx:251
+#: src/components/chat/tool-part.tsx:258
 msgid "搜索"
 msgstr "搜索"
 
@@ -1245,7 +1254,7 @@ msgstr "收起已完成任务"
 msgid "放回输入"
 msgstr "放回输入"
 
-#: src/components/chat/specialized-tool-parts.tsx:738
+#: src/components/chat/specialized-tool-parts.tsx:780
 msgid "文件结果"
 msgstr "文件结果"
 
@@ -1253,7 +1262,7 @@ msgstr "文件结果"
 msgid "文件配置预览"
 msgstr "文件配置预览"
 
-#: src/components/chat/specialized-tool-parts.tsx:898
+#: src/components/chat/specialized-tool-parts.tsx:940
 msgid "文字"
 msgstr "文字"
 
@@ -1292,11 +1301,11 @@ msgstr "新建工作区"
 msgid "无"
 msgstr "无"
 
-#: src/components/chat/specialized-tool-parts.tsx:663
+#: src/components/chat/specialized-tool-parts.tsx:705
 msgid "无匹配"
 msgstr "无匹配"
 
-#: src/components/chat/specialized-tool-parts.tsx:745
+#: src/components/chat/specialized-tool-parts.tsx:787
 msgid "无匹配文件"
 msgstr "无匹配文件"
 
@@ -1304,18 +1313,24 @@ msgstr "无匹配文件"
 msgid "无法读取工作区与会话列表，请检查宿主连接后重试。"
 msgstr "无法读取工作区与会话列表，请检查宿主连接后重试。"
 
-#: src/components/chat/specialized-tool-parts.tsx:249
-#: src/components/chat/specialized-tool-parts.tsx:282
-#: src/components/chat/specialized-tool-parts.tsx:442
-#: src/components/chat/specialized-tool-parts.tsx:519
-#: src/components/chat/specialized-tool-parts.tsx:566
-#: src/components/chat/specialized-tool-parts.tsx:614
-#: src/components/chat/specialized-tool-parts.tsx:652
-#: src/components/chat/specialized-tool-parts.tsx:704
-#: src/components/chat/specialized-tool-parts.tsx:734
-#: src/components/chat/specialized-tool-parts.tsx:764
-#: src/components/chat/specialized-tool-parts.tsx:847
-#: src/components/chat/specialized-tool-parts.tsx:940
+#: src/components/chat/specialized-tool-parts.tsx:291
+#: src/components/chat/specialized-tool-parts.tsx:324
+#: src/components/chat/specialized-tool-parts.tsx:484
+#: src/components/chat/specialized-tool-parts.tsx:561
+#: src/components/chat/specialized-tool-parts.tsx:608
+#: src/components/chat/specialized-tool-parts.tsx:656
+#: src/components/chat/specialized-tool-parts.tsx:694
+#: src/components/chat/specialized-tool-parts.tsx:746
+#: src/components/chat/specialized-tool-parts.tsx:776
+#: src/components/chat/specialized-tool-parts.tsx:806
+#: src/components/chat/specialized-tool-parts.tsx:889
+#: src/components/chat/specialized-tool-parts.tsx:982
+#: src/components/chat/specialized-tool-parts.tsx:1064
+#: src/components/chat/specialized-tool-parts.tsx:1082
+#: src/components/chat/specialized-tool-parts.tsx:1089
+#: src/components/chat/specialized-tool-parts.tsx:1168
+#: src/components/chat/specialized-tool-parts.tsx:1176
+#: src/components/chat/specialized-tool-parts.tsx:1188
 #: src/components/chat/user-shell-message.tsx:118
 #: src/components/runtime-operations.tsx:94
 msgid "无输出"
@@ -1349,7 +1364,7 @@ msgstr "暂无统计"
 msgid "暂无记录"
 msgstr "暂无记录"
 
-#: src/components/chat/tool-part.tsx:226
+#: src/components/chat/tool-part.tsx:233
 msgid "更新"
 msgstr "更新"
 
@@ -1358,17 +1373,17 @@ msgid "替代起始目录"
 msgstr "替代起始目录"
 
 #. placeholder {0}: input.segments.length
-#: src/components/chat/specialized-tool-parts.tsx:381
+#: src/components/chat/specialized-tool-parts.tsx:423
 msgid "替换内容 · {0} 处"
 msgstr "替换内容 · {0} 处"
 
 #. placeholder {0}: index + 1
-#: src/components/chat/specialized-tool-parts.tsx:389
+#: src/components/chat/specialized-tool-parts.tsx:431
 msgid "替换前 · {0}"
 msgstr "替换前 · {0}"
 
 #. placeholder {0}: index + 1
-#: src/components/chat/specialized-tool-parts.tsx:402
+#: src/components/chat/specialized-tool-parts.tsx:444
 msgid "替换后 · {0}"
 msgstr "替换后 · {0}"
 
@@ -1424,7 +1439,7 @@ msgstr "服务连接与用户空间。"
 msgid "未命名会话"
 msgstr "未命名会话"
 
-#: src/components/chat/specialized-tool-parts.tsx:905
+#: src/components/chat/specialized-tool-parts.tsx:947
 msgid "未回答"
 msgstr "未回答"
 
@@ -1498,11 +1513,15 @@ msgstr "来源按顶层键："
 msgid "查找"
 msgstr "查找"
 
-#: src/components/chat/tool-part.tsx:253
+#: src/components/chat/tool-part.tsx:260
 msgid "查找"
 msgstr "查找"
 
-#: src/components/chat/tool-part.tsx:230
+#: src/components/chat/tool-part.tsx:268
+msgid "查找工具"
+msgstr "查找工具"
+
+#: src/components/chat/tool-part.tsx:237
 #: src/components/subagent-task-card.tsx:157
 msgid "查看"
 msgstr "查看"
@@ -1569,7 +1588,7 @@ msgstr "模型认证"
 msgid "正在保存标签…"
 msgstr "正在保存标签…"
 
-#: src/components/chat/tool-part.tsx:180
+#: src/components/chat/tool-part.tsx:183
 msgid "正在准备子任务…"
 msgstr "正在准备子任务…"
 
@@ -1663,6 +1682,10 @@ msgstr "每行一个模式，可保留 :thinking 后缀与通配符。"
 msgid "没有匹配的会话。"
 msgstr "没有匹配的会话。"
 
+#: src/components/chat/specialized-tool-parts.tsx:1198
+msgid "没有匹配的工具"
+msgstr "没有匹配的工具"
+
 #: src/components/pi-model-selector.tsx:318
 msgid "没有匹配的模型。"
 msgstr "没有匹配的模型。"
@@ -1699,7 +1722,7 @@ msgstr "添加图片"
 msgid "添加成员"
 msgstr "添加成员"
 
-#: src/components/chat/tool-part.tsx:234
+#: src/components/chat/tool-part.tsx:241
 msgid "清空"
 msgstr "清空"
 
@@ -1752,7 +1775,7 @@ msgstr "用户设置原文与传输模式。"
 msgid "用户设置尚未读取；请关闭后重试。"
 msgstr "用户设置尚未读取；请关闭后重试。"
 
-#: src/components/chat/specialized-tool-parts.tsx:946
+#: src/components/chat/specialized-tool-parts.tsx:988
 msgid "用户选择不回答"
 msgstr "用户选择不回答"
 
@@ -1816,19 +1839,23 @@ msgstr "确认重新读取文件"
 msgid "稍后处理"
 msgstr "稍后处理"
 
-#: src/components/chat/specialized-tool-parts.tsx:271
-#: src/components/chat/specialized-tool-parts.tsx:397
-#: src/components/chat/specialized-tool-parts.tsx:410
+#: src/components/chat/specialized-tool-parts.tsx:313
+#: src/components/chat/specialized-tool-parts.tsx:439
+#: src/components/chat/specialized-tool-parts.tsx:452
 msgid "空内容"
 msgstr "空内容"
 
-#: src/components/chat/specialized-tool-parts.tsx:331
+#: src/components/chat/specialized-tool-parts.tsx:373
 msgid "空内容 · 0 行"
 msgstr "空内容 · 0 行"
 
-#: src/components/chat/specialized-tool-parts.tsx:584
+#: src/components/chat/specialized-tool-parts.tsx:626
 msgid "空目录"
 msgstr "空目录"
+
+#: src/components/chat/specialized-tool-parts.tsx:1058
+msgid "空脚本"
+msgstr "空脚本"
 
 #: src/components/runtime-operations.tsx:266
 msgid "空闲"
@@ -1855,7 +1882,7 @@ msgstr "等待交互（{0}）"
 msgid "等待任务输出…"
 msgstr "等待任务输出…"
 
-#: src/components/chat/tool-part.tsx:513
+#: src/components/chat/tool-part.tsx:526
 #: src/components/subagent-task-card.tsx:137
 msgid "等待你的答复"
 msgstr "等待你的答复"
@@ -1902,7 +1929,7 @@ msgstr "累计费用"
 msgid "结果已截断"
 msgstr "结果已截断"
 
-#: src/components/chat/specialized-tool-parts.tsx:957
+#: src/components/chat/specialized-tool-parts.tsx:999
 msgid "结果详情不可读"
 msgstr "结果详情不可读"
 
@@ -1929,7 +1956,7 @@ msgstr "缓存读取"
 msgid "编辑"
 msgstr "编辑"
 
-#: src/components/chat/tool-part.tsx:245
+#: src/components/chat/tool-part.tsx:252
 msgid "编辑"
 msgstr "编辑"
 
@@ -1945,6 +1972,10 @@ msgstr "编辑全局配置"
 #: src/components/pi-mcp-panel.tsx:1435
 msgid "编辑当前项目的 MCP 配置。"
 msgstr "编辑当前项目的 MCP 配置。"
+
+#: src/components/chat/specialized-tool-parts.tsx:1052
+msgid "脚本"
+msgstr "脚本"
 
 #: src/components/workspace-manager.tsx:320
 msgid "自定义"
@@ -2041,7 +2072,7 @@ msgstr "请在环境变量或 models.json 中配置凭据。"
 msgid "读取"
 msgstr "读取"
 
-#: src/components/chat/tool-part.tsx:241
+#: src/components/chat/tool-part.tsx:248
 msgid "读取"
 msgstr "读取"
 
@@ -2063,7 +2094,7 @@ msgstr "读取子任务摘要与只读会话…"
 msgid "读取累计统计失败：{0}"
 msgstr "读取累计统计失败：{0}"
 
-#: src/components/chat/specialized-tool-parts.tsx:857
+#: src/components/chat/specialized-tool-parts.tsx:899
 msgid "调用时"
 msgstr "调用时"
 
@@ -2150,7 +2181,8 @@ msgid "输入 {0}"
 msgstr "输入 {0}"
 
 #: src/components/chat/content-block.tsx:246
-#: src/components/chat/tool-part.tsx:559
+#: src/components/chat/specialized-tool-parts.tsx:1074
+#: src/components/chat/tool-part.tsx:572
 #: src/components/composer-context-usage.tsx:221
 #: src/components/composer-context-usage.tsx:274
 msgid "输出"
@@ -2225,7 +2257,7 @@ msgstr "退出码 {0}"
 msgid "退出码 0"
 msgstr "退出码 0"
 
-#: src/components/chat/specialized-tool-parts.tsx:890
+#: src/components/chat/specialized-tool-parts.tsx:932
 msgid "选择"
 msgstr "选择"
 
@@ -2297,7 +2329,7 @@ msgstr "重试"
 msgid "重连"
 msgstr "重连"
 
-#: src/components/chat/specialized-tool-parts.tsx:952
+#: src/components/chat/specialized-tool-parts.tsx:994
 msgid "问卷未完成"
 msgstr "问卷未完成"
 

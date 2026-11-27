@@ -1,10 +1,10 @@
 /**
- * todo 与 ask_user_question 的工具调用记录展示。
+ * 内置工具的调用记录展示：todo、ask_user_question、codemode 与 tool_search。
  *
- * 前半段导入固定 JSONL：真实 core 工具结果的 details 形状（成功、拒答、取消、
- * 失败、损坏参数）不依赖运行中的工具执行；后半段由脚本化模型真实调用两个
- * 内置工具，覆盖运行中/待答状态、刷新后恢复以及与输入区问卷的关联。
- * 消息流只展示调用记录摘要，不复刻输入区 todo 面板或答题表单。
+ * 导入固定 JSONL：真实工具结果的 details 形状（成功、拒答、取消、失败、损坏、
+ * 已加载工具名）不依赖运行中的工具执行；实时用例由脚本化模型真实调用内置工具，
+ * 覆盖运行中/待答状态、刷新后恢复以及与输入区问卷的关联。消息流只展示调用
+ * 记录摘要，不复刻输入区 todo 面板或答题表单。
  */
 import { writeFile } from 'node:fs/promises'
 import { expect, type Page, type TestInfo, test } from '@playwright/test'
@@ -28,20 +28,23 @@ test.afterEach(async ({ request }) => {
   await resetStream(request)
 })
 
-/** 按工具名定位消息流工具卡；todo 与问卷都不进入活动组。 */
-const recordParts = (page: Page, toolName: 'todo' | 'ask_user_question') =>
+/** 参与记录展示的工具名；四者都不进入 read/edit 活动组。 */
+type RecordToolName = 'todo' | 'ask_user_question' | 'codemode' | 'tool_search'
+
+/** 按工具名定位消息流工具卡。 */
+const recordParts = (page: Page, toolName: RecordToolName) =>
   page
     .locator('[data-slot="huan-tool-part"]')
     .filter({ has: page.locator(`[data-tool-name="${toolName}"]`) })
 
-const recordTrigger = (page: Page, toolName: 'todo' | 'ask_user_question', index: number) =>
+const recordTrigger = (page: Page, toolName: RecordToolName, index: number) =>
   recordParts(page, toolName).nth(index).locator('[data-slot="trace-collapsible-trigger"]').first()
 
 const normalizedClipboard = async (page: Page): Promise<string> =>
   (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')
 
 /** 展开指定工具卡；已展开时保持现状，避免第二次点击收起内容。 */
-async function expandRecord(page: Page, toolName: 'todo' | 'ask_user_question', index: number) {
+async function expandRecord(page: Page, toolName: RecordToolName, index: number) {
   const trigger = recordTrigger(page, toolName, index)
   if ((await trigger.getAttribute('aria-expanded')) === 'false') await trigger.click()
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
@@ -59,10 +62,12 @@ async function scriptTurns(
 }
 
 interface ImportedCall {
-  name: 'todo' | 'ask_user_question'
+  name: RecordToolName
   args: unknown
   output: string
   details?: unknown
+  /** SDK 在同一结果消息上记录的有界嵌套调用摘要。 */
+  nestedCalls?: unknown
   isError?: boolean
 }
 
@@ -124,6 +129,7 @@ const importedRecordSessionOf = (
           toolName: call.name,
           content: [{ type: 'text', text: call.output }],
           ...(call.details === undefined ? {} : { details: call.details }),
+          ...(call.nestedCalls === undefined ? {} : { nestedCalls: call.nestedCalls }),
           isError: call.isError === true,
           timestamp: resultTime,
         },
@@ -580,4 +586,238 @@ test('待答问卷只显示等待状态并关联输入区，提交后给出回�
     '1',
   )
   await page.screenshot({ path: testInfo.outputPath('tool-records-live.png'), fullPage: true })
+})
+
+test('codemode 与 tool_search 展示脚本、原始输出与已加载工具', async ({
+  page,
+  request,
+}, testInfo) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const run = Date.now().toString(36)
+  const project = await createProject(request, `发现-${run}`)
+  const workspaceName = `发现工作区-${run}`
+  await createWorkspaceApi(request, workspaceName, [{ alias: 'p', path: project.path }])
+
+  // 纯算术与本地文本读取：脚本不会在浏览器执行，导入只回放已有记录。
+  const successCode = [
+    '// @options: {"timeout_ms": 60000}',
+    'const text = await tools.read({ path: "sample.txt" })',
+    'return text.trim().length * 2',
+  ].join('\n')
+  const successOutput = 'Script completed\nWall time 0.2 seconds\nOutput:\n84'
+  const failedCode = [
+    'const missing = await tools.read({ path: "missing.txt" })',
+    'return missing.length',
+  ].join('\n')
+  const failedOutput =
+    'Script failed\nWall time 0.1 seconds\nOutput:\nScript error:\nError: ENOENT: missing.txt'
+  const searchOutput = [
+    'Loaded 2 tools. They are available from your next call:',
+    '- mcp__docs__read: Read a page',
+    '- mcp__docs__search: Search the docs',
+  ].join('\n')
+  const damagedSearchOutput = [
+    'Loaded 1 tools. They are available from your next call:',
+    '- legacy_tool: Damaged-details entry',
+  ].join('\n')
+
+  const calls: ImportedCall[] = [
+    {
+      name: 'codemode',
+      args: { code: successCode },
+      output: successOutput,
+      // SDK 详情里的 calls 与消息上的 nestedCalls 是同一批子调用。
+      details: {
+        calls: [
+          {
+            id: 'run/call-1',
+            name: 'read',
+            args: '{"path":"sample.txt"}',
+            status: 'ok',
+            durationMs: 4,
+          },
+        ],
+      },
+      nestedCalls: {
+        complete: true,
+        calls: [
+          {
+            id: 'run/call-1',
+            name: 'read',
+            arguments: { path: 'sample.txt' },
+            status: 'ok',
+            durationMs: 4,
+          },
+        ],
+      },
+    },
+    {
+      name: 'codemode',
+      args: { code: failedCode },
+      output: failedOutput,
+      details: { calls: [] },
+      isError: true,
+    },
+    // 只有 script 别名：主要字段不可读，保留通用参数/输出 JSON。
+    { name: 'codemode', args: { script: 'const a = 1' }, output: 'DAMAGED-CODEMODE' },
+    {
+      name: 'tool_search',
+      args: { query: 'docs search', limit: 2 },
+      output: searchOutput,
+      // 名称权威在详情，故意与输出行顺序相反。
+      details: { loaded: ['mcp__docs__search', 'mcp__docs__read'] },
+    },
+    {
+      name: 'tool_search',
+      args: { query: 'nonexistent' },
+      output: 'No matching tools found.',
+      details: { loaded: [] },
+    },
+    // 非法 limit 由 SDK 拒绝，错误正文即结果输出。
+    {
+      name: 'tool_search',
+      args: { query: 'docs', limit: 0 },
+      output: 'limit must be a positive integer',
+      isError: true,
+    },
+    // 结果详情损坏：只展示原始输出，不按文本推断已加载工具。
+    {
+      name: 'tool_search',
+      args: { query: 'legacy tools' },
+      output: damagedSearchOutput,
+      details: { loaded: 'legacy_tool' },
+    },
+  ]
+
+  await openApp(page)
+  await importRecordSession(
+    page,
+    testInfo,
+    workspaceName,
+    `tool-records-discovery-${run}.jsonl`,
+    importedRecordSessionOf(project.path, `discovery-import-${run}`, calls),
+  )
+
+  await expect(recordParts(page, 'codemode')).toHaveCount(3)
+  await expect(recordParts(page, 'tool_search')).toHaveCount(4)
+
+  // codemode 成功：标题取首个非空行，脚本逐字高亮，输出不重复头部。
+  await expect(recordTrigger(page, 'codemode', 0)).toContainText('执行')
+  await expect(recordTrigger(page, 'codemode', 0)).toContainText('// @options:')
+  await expect(recordTrigger(page, 'codemode', 0)).toContainText('3 行')
+  const scriptCard = await expandRecord(page, 'codemode', 0)
+  const codeFrame = scriptCard.locator('[data-slot="huan-codemode-code"]')
+  await expect(codeFrame.locator('[data-slot="code-block-line"]')).toHaveCount(3)
+  await expect(codeFrame).toContainText('const text = await tools.read({ path: "sample.txt" })')
+  await expect(codeFrame).toContainText('return text.trim().length * 2')
+  await expect(codeFrame.locator('.huan-syntax-token').first()).toBeVisible()
+  await codeFrame.hover()
+  await codeFrame.getByRole('button', { name: '复制脚本' }).click()
+  await expect.poll(() => normalizedClipboard(page)).toBe(successCode)
+  await scriptCard.screenshot({ path: testInfo.outputPath('tool-records-codemode-light.png') })
+
+  const outputFrame = scriptCard.locator('[data-slot="huan-codemode-output"]')
+  await expect(outputFrame).toContainText('84')
+  await expect(outputFrame).toContainText('0.2s')
+  // 头部只用于状态与耗时，不在正文重复；复制仍给完整原始输出。
+  await expect(outputFrame).not.toContainText('Wall time')
+  await expect(outputFrame).not.toContainText('Script completed')
+  await outputFrame.hover()
+  await outputFrame.getByRole('button', { name: '复制原始输出' }).click()
+  await expect.poll(() => normalizedClipboard(page)).toBe(successOutput)
+
+  // 子调用仅有一个摘要；没有投影的原始详情仍可在“其他详情”查看。
+  const nested = scriptCard.locator('[data-slot="huan-nested-calls"]')
+  await expect(nested.locator('li')).toHaveCount(1)
+  await expect(nested).toContainText('read')
+  await expect(scriptCard.locator('[data-slot="huan-nested-tools"]')).toHaveCount(0)
+  await expect(scriptCard.getByText('其他详情')).toHaveCount(1)
+
+  // 失败：默认展开，脚本与错误原文都可读，原始输出仍可复制。
+  await expect(recordTrigger(page, 'codemode', 1)).toHaveAttribute('aria-expanded', 'true')
+  await expect(recordTrigger(page, 'codemode', 1)).toContainText('失败')
+  const failedCard = recordParts(page, 'codemode').nth(1)
+  await expect(failedCard.locator('[data-slot="huan-codemode-code"]')).toContainText('missing.txt')
+  await expect(failedCard).toContainText('Script error:')
+  await expect(failedCard).toContainText('ENOENT')
+  await expect(failedCard.locator('[data-slot="huan-codemode-output"]')).toHaveCount(0)
+  await expect(failedCard.getByRole('button', { name: '复制原始输出' })).toHaveCount(1)
+  await failedCard.screenshot({ path: testInfo.outputPath('tool-records-codemode-failed.png') })
+
+  // 损坏参数：标题回到通用文案，参数与输出以 JSON 展示。
+  await expect(recordTrigger(page, 'codemode', 2)).toContainText('已运行 codemode')
+  const damagedCode = await expandRecord(page, 'codemode', 2)
+  await expect(damagedCode).toContainText('script')
+  await expect(damagedCode).toContainText('DAMAGED-CODEMODE')
+  await expect(damagedCode.locator('[data-slot="huan-codemode-tool"]')).toHaveCount(0)
+
+  // tool_search 命中：查询与 limit 可读，名称与顺序以结果详情为准。
+  await expect(recordTrigger(page, 'tool_search', 0)).toContainText('查找工具')
+  await expect(recordTrigger(page, 'tool_search', 0)).toContainText('docs search')
+  await expect(recordTrigger(page, 'tool_search', 0)).toContainText('最多 2 个')
+  const searchCard = await expandRecord(page, 'tool_search', 0)
+  await expect(searchCard).toContainText('最多 2 个工具')
+  const loadedRows = searchCard.locator('[data-slot="huan-tool-search-loaded"] li')
+  await expect(loadedRows).toHaveCount(2)
+  await expect(loadedRows.nth(0)).toContainText('mcp__docs__search')
+  await expect(loadedRows.nth(0)).toContainText('Search the docs')
+  await expect(loadedRows.nth(1)).toContainText('mcp__docs__read')
+  await expect(loadedRows.nth(1)).toContainText('Read a page')
+  await searchCard.screenshot({
+    path: testInfo.outputPath('tool-records-tool-search-light.png'),
+  })
+
+  // 空结果：只给明确结论，不列空清单；原文仍可复制。
+  const emptySearch = await expandRecord(page, 'tool_search', 1)
+  await expect(emptySearch).toContainText('没有匹配的工具')
+  await expect(emptySearch.locator('[data-slot="huan-tool-search-loaded"]')).toHaveCount(0)
+  await emptySearch.getByRole('button', { name: '复制原始输出' }).click()
+  await expect.poll(() => normalizedClipboard(page)).toBe('No matching tools found.')
+
+  // 失败：默认展开并显示 SDK 错误原文。
+  await expect(recordTrigger(page, 'tool_search', 2)).toHaveAttribute('aria-expanded', 'true')
+  const failedSearch = recordParts(page, 'tool_search').nth(2)
+  await expect(failedSearch).toContainText('limit must be a positive integer')
+
+  // 损坏详情：展示原始输出，“其他详情”保留损坏的 loaded 值。
+  const rawSearch = await expandRecord(page, 'tool_search', 3)
+  const rawFrame = rawSearch.locator('[data-slot="huan-tool-search-output"]')
+  await expect(rawFrame).toContainText('Loaded 1 tools')
+  await expect(rawFrame).toContainText('legacy_tool')
+  await expect(rawSearch.locator('[data-slot="huan-tool-search-loaded"]')).toHaveCount(0)
+  await expect(rawSearch.getByText('其他详情')).toHaveCount(1)
+  await rawSearch.screenshot({ path: testInfo.outputPath('tool-records-tool-search-raw.png') })
+
+  await page.screenshot({
+    path: testInfo.outputPath('tool-records-discovery-light.png'),
+    fullPage: true,
+  })
+  await page.evaluate(() => document.documentElement.classList.add('dark'))
+  // 深色下单独截取两种卡片，便于核对对比度。
+  await recordParts(page, 'codemode')
+    .nth(0)
+    .screenshot({ path: testInfo.outputPath('tool-records-codemode-dark.png') })
+  await recordParts(page, 'tool_search')
+    .nth(0)
+    .screenshot({ path: testInfo.outputPath('tool-records-tool-search-dark.png') })
+  await page.screenshot({
+    path: testInfo.outputPath('tool-records-discovery-dark.png'),
+    fullPage: true,
+  })
+
+  // 刷新后重新打开会话：脚本、嵌套摘要与已加载工具仍来自持久记录。
+  await page.reload()
+  await waitForApp(page)
+  await workspaceGroup(page, workspaceName)
+    .locator('[data-slot="huan-session-trigger"]')
+    .first()
+    .click()
+  const reloadedCode = await expandRecord(page, 'codemode', 0)
+  await expect(reloadedCode.locator('[data-slot="huan-codemode-code"]')).toContainText(
+    'const text = await tools.read',
+  )
+  await expect(reloadedCode.locator('[data-slot="huan-codemode-output"]')).toContainText('84')
+  await expect(reloadedCode.locator('[data-slot="huan-nested-calls"] li')).toHaveCount(1)
+  const reloadedSearch = await expandRecord(page, 'tool_search', 0)
+  await expect(reloadedSearch.locator('[data-slot="huan-tool-search-loaded"] li')).toHaveCount(2)
 })

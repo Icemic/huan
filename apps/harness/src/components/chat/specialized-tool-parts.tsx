@@ -1,5 +1,6 @@
 /**
- * read / write / edit / bash / ls / grep / find / todo / ask_user_question 的专门展开内容。
+ * read / write / edit / bash / ls / grep / find / todo / ask_user_question / codemode /
+ * tool_search 的专门展开内容。
  *
  * 标题由工具行统一生成；这里按固定顺序输出参数内容、执行结果、图片、
  * 子调用摘要与其他未知字段。主要字段不可读时调用方仍使用通用工具展示；
@@ -31,6 +32,12 @@ import {
   type BashToolInput,
   bashDetailsOf,
   bashToolInputOf,
+  type CodemodeDetails,
+  type CodemodeToolInput,
+  codemodeDetailsOf,
+  codemodeResultOf,
+  codemodeScriptSummaryOf,
+  codemodeToolInputOf,
   commandSummaryOf,
   type EditDetails,
   type EditToolInput,
@@ -77,11 +84,16 @@ import {
   type TodoSummary,
   type TodoToolDetails,
   type TodoToolInput,
+  type ToolSearchDetails,
+  type ToolSearchToolInput,
   todoStatusTextOf,
   todoSummaryOf,
   todoToolDetailsOf,
   todoToolInputOf,
   todoToolTitleOf,
+  toolSearchDetailsOf,
+  toolSearchResultOf,
+  toolSearchToolInputOf,
   type WriteToolInput,
   writeToolInputOf,
 } from './tool-presentation'
@@ -96,6 +108,8 @@ export type SpecializedToolView =
   | { kind: 'find'; input: FindToolInput; details: FindDetails }
   | { kind: 'todo'; input: TodoToolInput; details: TodoToolDetails }
   | { kind: 'questionnaire'; input: QuestionnaireToolInput; details: QuestionnaireToolDetails }
+  | { kind: 'codemode'; input: CodemodeToolInput; details: CodemodeDetails }
+  | { kind: 'tool-search'; input: ToolSearchToolInput; details: ToolSearchDetails }
 
 /** 解析只需要调用名、参数、详情与状态，避免输出增量触发无谓重算。 */
 export type SpecializedToolSource = Pick<
@@ -149,6 +163,18 @@ export const specializedToolViewOf = (
         ? { kind: 'questionnaire', input, details: questionnaireToolDetailsOf(part.details) }
         : undefined
     }
+    case 'codemode': {
+      const input = codemodeToolInputOf(part.arguments)
+      return input
+        ? { kind: 'codemode', input, details: codemodeDetailsOf(part.details) }
+        : undefined
+    }
+    case 'tool_search': {
+      const input = toolSearchToolInputOf(part.arguments)
+      return input
+        ? { kind: 'tool-search', input, details: toolSearchDetailsOf(part.details) }
+        : undefined
+    }
     default:
       return undefined
   }
@@ -183,6 +209,18 @@ export const specializedToolTitleOf = (
       return todoToolTitleOf(view.input, view.details)
     case 'questionnaire':
       return questionnaireToolTitleOf(view.input, view.details)
+    case 'codemode': {
+      // 脚本内容本身就是调用对象；行数作为与 write 一致的规模提示。
+      const object = codemodeScriptSummaryOf(view.input.code) ?? '空脚本'
+      return { object, meta: `${lineCountOf(view.input.code)} 行` }
+    }
+    case 'tool-search': {
+      const { query, limit } = view.input
+      return {
+        object: query.length > 0 ? query : '空查询',
+        ...(limit === undefined ? {} : { meta: `最多 ${limit} 个` }),
+      }
+    }
   }
 }
 
@@ -190,10 +228,14 @@ export const specializedToolTitleOf = (
 export const specializedHasAttachments = (part: HarnessToolViewPart): boolean =>
   (part.outputImages?.length ?? 0) > 0 || (part.nestedCalls?.calls.length ?? 0) > 0
 
-/** 展示类型 → 实际工具名；问卷的展示类型与工具名不同。 */
+/** 展示类型 → 实际工具名；问卷与工具发现类的展示类型名与工具名不同。 */
 export const otherArgumentsToolOf = (
   kind: SpecializedToolView['kind'],
-): Parameters<typeof otherArgumentsOf>[1] => (kind === 'questionnaire' ? 'ask_user_question' : kind)
+): Parameters<typeof otherArgumentsOf>[1] => {
+  if (kind === 'questionnaire') return 'ask_user_question'
+  if (kind === 'tool-search') return 'tool_search'
+  return kind
+}
 
 function OtherFields({
   part,
@@ -985,6 +1027,204 @@ function QuestionnaireToolBody({
   )
 }
 
+/**
+ * codemode：脚本源码与脚本输出。
+ *
+ * 源码逐字交给既有高亮组合，不执行、不重写、不去掉 `// @options:` 行；输出头部
+ * 调用状态留在 Trace 标题；完整原文可复制。工具树和子调用摘要仍用通用投影。
+ */
+function CodemodeToolBody({
+  part,
+  view,
+}: {
+  part: HarnessToolViewPart
+  view: Extract<SpecializedToolView, { kind: 'codemode' }>
+}) {
+  const { input, details } = view
+  const output = part.output
+  const error = part.status === 'error'
+  const running = part.status === 'running'
+  const result = codemodeResultOf(output)
+  const hasOutput = output !== undefined && output.length > 0
+  return (
+    <div data-slot="huan-codemode-tool" className="flex min-w-0 flex-col gap-2">
+      <ContentBlockFrame
+        title={<Trans>脚本</Trans>}
+        meta={`${lineCountOf(input.code)} 行`}
+        dataSlot="huan-codemode-code"
+        actions={<CopyIconButton value={input.code} label="复制脚本" />}
+      >
+        <BlockScroll>
+          <CodeText value={input.code} language="javascript" emptyText={<Trans>空脚本</Trans>} />
+        </BlockScroll>
+      </ContentBlockFrame>
+      {error ? (
+        <>
+          <p className="text-destructive min-w-0 text-sm leading-[22px] whitespace-pre-wrap break-words">
+            {result.body || (hasOutput ? output : <Trans>无输出</Trans>)}
+          </p>
+          {output === undefined ? null : (
+            <div className="flex justify-end">
+              <CopyIconButton value={output} label="复制原始输出" />
+            </div>
+          )}
+        </>
+      ) : hasOutput ? (
+        <ContentBlockFrame
+          title={<Trans>输出</Trans>}
+          meta={result.wallTime}
+          dataSlot="huan-codemode-output"
+          actions={<CopyIconButton value={output} label="复制原始输出" />}
+        >
+          <BlockScroll>
+            <CodeText
+              value={result.body}
+              emptyText={<Trans>无输出</Trans>}
+              className="text-foreground"
+            />
+          </BlockScroll>
+        </ContentBlockFrame>
+      ) : running ? null : (
+        <p className="text-muted-foreground text-sm">
+          <Trans>无输出</Trans>
+        </p>
+      )}
+      {details.fullOutputPath ? (
+        <ShellOutputInfo truncated fullOutputPath={details.fullOutputPath} />
+      ) : null}
+      <ToolImages part={part} />
+      <NestedCallsSummary part={part} />
+      <OtherFields part={part} kind="codemode" otherDetails={details.other} />
+    </div>
+  )
+}
+
+/** 已加载工具行：名称来自结果详情，说明只在能与 SDK 文本对应时给出。 */
+function ToolSearchLoadedList({
+  loaded,
+}: {
+  loaded: readonly { name: string; description?: string }[]
+}) {
+  return (
+    <ul
+      data-slot="huan-tool-search-loaded"
+      className="text-foreground flex flex-col gap-1 px-3 pt-2 pb-3"
+    >
+      {loaded.map((tool) => (
+        <li key={tool.name} className="flex min-w-0 flex-col gap-0.5">
+          <span className="font-mono text-sm leading-[22px] break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {tool.name}
+          </span>
+          {tool.description ? (
+            <span className="text-muted-foreground text-xs leading-[18px] break-words whitespace-pre-wrap">
+              {tool.description}
+            </span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * tool_search：查询、limit 与已加载工具。
+ *
+ * 名称权威来自结果详情；结果详情不可读时只展示原始输出，不按文本猜测已加载的
+ * 工具。搜索本身已经由工具执行完成，这里不提供重试或编辑查询的入口。
+ */
+function ToolSearchToolBody({
+  part,
+  view,
+}: {
+  part: HarnessToolViewPart
+  view: Extract<SpecializedToolView, { kind: 'tool-search' }>
+}) {
+  const { input, details } = view
+  const output = part.output
+  const error = part.status === 'error'
+  const result = toolSearchResultOf(details, output)
+  const loaded = result.loaded
+  // 空结果与失败的原文只通过复制保留，正文给结论；已加载列表的复制在块头。
+  const rawOutputCopy =
+    output === undefined ? null : (
+      <div className="flex justify-end">
+        <CopyIconButton value={output} label="复制原始输出" />
+      </div>
+    )
+  return (
+    <div data-slot="huan-tool-search-tool" className="flex min-w-0 flex-col gap-1.5">
+      <div className="text-muted-foreground flex min-w-0 items-start gap-2 text-xs leading-[18px]">
+        <span className="min-w-0 flex-1 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {input.query}
+        </span>
+        <CopyIconButton value={input.query} label="复制查询" />
+      </div>
+      <ToolOptionsLine
+        text={input.limit === undefined ? undefined : `最多 ${input.limit} 个工具`}
+      />
+      {error ? (
+        <>
+          <p className="text-destructive min-w-0 text-sm leading-[22px] whitespace-pre-wrap break-words">
+            {output && output.length > 0 ? output : <Trans>无输出</Trans>}
+          </p>
+          {rawOutputCopy}
+        </>
+      ) : loaded === undefined || (result.empty && result.unparsed.length > 0) ? (
+        output === undefined ? (
+          part.status === 'running' ? null : (
+            <p className="text-muted-foreground text-sm">
+              <Trans>无输出</Trans>
+            </p>
+          )
+        ) : (
+          <ContentBlockFrame
+            title={<Trans>原始输出</Trans>}
+            dataSlot="huan-tool-search-output"
+            actions={<CopyIconButton value={output} label="复制原始输出" />}
+          >
+            <BlockScroll>
+              <CodeText
+                value={output}
+                emptyText={<Trans>无输出</Trans>}
+                wrap
+                className="text-foreground"
+              />
+            </BlockScroll>
+          </ContentBlockFrame>
+        )
+      ) : result.empty ? (
+        <>
+          <p className="text-muted-foreground text-sm leading-[22px]">
+            <Trans>没有匹配的工具</Trans>
+          </p>
+          {rawOutputCopy}
+        </>
+      ) : (
+        <ContentBlockFrame
+          title={<Trans>已加载工具</Trans>}
+          meta={`${loaded.length} 个`}
+          dataSlot="huan-tool-search-loaded-frame"
+          actions={
+            output === undefined ? undefined : (
+              <CopyIconButton value={output} label="复制原始输出" />
+            )
+          }
+        >
+          <ToolSearchLoadedList loaded={loaded} />
+          {result.unparsed.length > 0 ? (
+            <div className="text-muted-foreground px-3 pb-3 text-xs leading-[18px] whitespace-pre-wrap break-words">
+              {result.unparsed.join('\n')}
+            </div>
+          ) : null}
+        </ContentBlockFrame>
+      )}
+      <ToolImages part={part} />
+      <NestedCallsSummary part={part} />
+      <OtherFields part={part} kind="tool-search" otherDetails={details.other} />
+    </div>
+  )
+}
+
 /** 专门工具的展开内容；调用方只在展开时渲染。 */
 export function SpecializedToolBody({
   part,
@@ -1016,5 +1256,9 @@ export function SpecializedToolBody({
       return <TodoToolBody part={part} view={view} />
     case 'questionnaire':
       return <QuestionnaireToolBody part={part} view={view} pending={pending} />
+    case 'codemode':
+      return <CodemodeToolBody part={part} view={view} />
+    case 'tool-search':
+      return <ToolSearchToolBody part={part} view={view} />
   }
 }

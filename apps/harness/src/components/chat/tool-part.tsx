@@ -1,7 +1,8 @@
 /**
  * 工具与 Thinking 过程展示：官方 Trace 单层折叠。
  *
- * read / write / edit / bash / ls / grep / find / todo / ask_user_question 使用专门内容与标题；
+ * read / write / edit / bash / ls / grep / find / todo / ask_user_question / codemode /
+ * tool_search 使用专门内容与标题；
  * 其他工具、损坏参数与扩展工具保留通用参数/输出 JSON 回退。工具参数、输出、
  * 图片、子调用摘要和父子执行都在同一折叠内；等待交互的摘要留在折叠外，应答
  * 入口统一由输入区上方的 Host UI 请求区提供，避免同一请求出现两个答案入口。
@@ -14,6 +15,7 @@ import type { HarnessThinkingViewPart, HarnessToolViewPart } from '@huan/react'
 import { useServiceStore } from '@huan/react'
 import { Trans } from '@lingui/react/macro'
 import {
+  CodeIcon,
   FileOutputIcon,
   FilePenLineIcon,
   FileSearchIcon,
@@ -22,6 +24,7 @@ import {
   ListTodoIcon,
   Loader2Icon,
   MessageCircleQuestionIcon,
+  PackageSearchIcon,
   SearchIcon,
   TerminalIcon,
   WrenchIcon,
@@ -214,6 +217,10 @@ function SpecializedToolIcon({ view }: { view: SpecializedToolView }) {
       return <ListTodoIcon />
     case 'questionnaire':
       return <MessageCircleQuestionIcon />
+    case 'codemode':
+      return <CodeIcon />
+    case 'tool-search':
+      return <PackageSearchIcon />
   }
 }
 
@@ -255,6 +262,10 @@ function SpecializedAction({ view }: { view: SpecializedToolView }) {
       return <TodoActionLabel action={view.input.action} />
     case 'questionnaire':
       return <Trans>提问</Trans>
+    case 'codemode':
+      return <Trans>执行</Trans>
+    case 'tool-search':
+      return <Trans>查找工具</Trans>
   }
 }
 
@@ -396,12 +407,14 @@ const specializedHasBody = (
   view: SpecializedToolView,
   pending: boolean,
 ): boolean => {
-  // 写/改/命令与 todo 的参数本身就是可展示内容，任何时候都有折叠正文。
+  // 写/改/命令、todo、脚本与工具发现的参数本身就是可展示内容，任何时候都有折叠正文。
   if (
     view.kind === 'write' ||
     view.kind === 'edit' ||
     view.kind === 'bash' ||
-    view.kind === 'todo'
+    view.kind === 'todo' ||
+    view.kind === 'codemode' ||
+    view.kind === 'tool-search'
   ) {
     return true
   }

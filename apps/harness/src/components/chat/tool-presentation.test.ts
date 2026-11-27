@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest'
 import {
   bashDetailsOf,
   bashToolInputOf,
+  codemodeDetailsOf,
+  codemodeResultOf,
+  codemodeScriptSummaryOf,
+  codemodeToolInputOf,
   commandSummaryOf,
   editDetailsOf,
   editToolInputOf,
@@ -41,6 +45,9 @@ import {
   todoToolDetailsOf,
   todoToolInputOf,
   todoToolTitleOf,
+  toolSearchDetailsOf,
+  toolSearchResultOf,
+  toolSearchToolInputOf,
   truncationTextOf,
   writeToolInputOf,
 } from './tool-presentation'
@@ -1137,6 +1144,131 @@ describe('ask_user_question 参数、详情与摘要', () => {
     expect(otherArgumentsOf({ title: ' ', questions: [] }, 'ask_user_question')).toEqual({
       title: ' ',
       questions: [],
+    })
+  })
+})
+
+describe('codemode 脚本与输出', () => {
+  const code =
+    '// @options: {"timeout_ms": 60000}\nconst r = await tools.read({ path: "a.ts" })\nreturn r'
+
+  it('只接受 SDK 的 code 字符串，原样保留', () => {
+    expect(codemodeToolInputOf({ code })).toEqual({ code })
+    expect(codemodeToolInputOf({ code: '' })).toEqual({ code: '' })
+    // 别名与代码块都不归一，避免展示与执行内容不一致。
+    expect(codemodeToolInputOf({ script: code })).toBeUndefined()
+    expect(codemodeToolInputOf({ code: 42 })).toBeUndefined()
+    expect(otherArgumentsOf({ code, marker: 1 }, 'codemode')).toEqual({ marker: 1 })
+  })
+
+  it('标题摘要取首个非空行并截断，不改动脚本本体', () => {
+    expect(code.split('\n')[0]).toBe('// @options: {"timeout_ms": 60000}')
+    expect(codemodeScriptSummaryOf(code)).toBe('// @options: {"timeout_ms": 60000}')
+    expect(codemodeScriptSummaryOf('\n\n  const a = 1  \nconst b = 2')).toBe('const a = 1')
+    expect(codemodeScriptSummaryOf('   \n\n')).toBeUndefined()
+    const truncated = codemodeScriptSummaryOf(`const x = ${'1'.repeat(100)}`)
+    expect(truncated).toHaveLength(81)
+    expect(truncated?.endsWith('…')).toBe(true)
+  })
+
+  it('剥离 SDK 头部，正文与错误段逐字保留', () => {
+    const completed = codemodeResultOf(
+      'Script completed\nWall time 0.4 seconds\nOutput:\n12\n==> text 1/1 <==',
+    )
+    expect(completed).toEqual({
+      wallTime: '0.4s',
+      body: '12\n==> text 1/1 <==',
+    })
+    const failed = codemodeResultOf(
+      'Script failed\nWall time 12.0 seconds\nOutput:\npartial\nScript error:\nReferenceError: x is not defined',
+    )
+    expect(failed.wallTime).toBe('12.0s')
+    expect(failed.body).toBe('partial\nScript error:\nReferenceError: x is not defined')
+    // 没有头部（选项校验失败等）时整段按原文展示。
+    expect(codemodeResultOf('invalid codemode options: timeout_ms')).toEqual({
+      body: 'invalid codemode options: timeout_ms',
+    })
+    expect(codemodeResultOf(undefined)).toEqual({ body: '' })
+  })
+
+  it('详情提取输出路径，保留未投影的调用原文', () => {
+    const calls = [{ id: 'call-1', name: 'read', status: 'ok', cost: 0.02 }]
+    expect(codemodeDetailsOf({ calls, fullOutputPath: '/tmp/full.txt', extra: 1 })).toEqual({
+      fullOutputPath: '/tmp/full.txt',
+      other: { calls, extra: 1 },
+    })
+    expect(codemodeDetailsOf({ calls: [] })).toEqual({})
+    expect(codemodeDetailsOf({ fullOutputPath: 42, calls: 'broken' })).toEqual({
+      other: { fullOutputPath: 42, calls: 'broken' },
+    })
+    expect(codemodeDetailsOf(undefined)).toEqual({})
+    expect(codemodeDetailsOf(null)).toEqual({ other: null })
+  })
+})
+
+describe('tool_search 查询与已加载工具', () => {
+  const output =
+    'Loaded 2 tools. They are available from your next call:\n- mcp__docs__search: Search the docs\n- mcp__docs__read: Read a page'
+
+  it('query 必读，limit 只接受正整数', () => {
+    expect(toolSearchToolInputOf({ query: 'docs search' })).toEqual({ query: 'docs search' })
+    expect(toolSearchToolInputOf({ query: 'docs', limit: 3 })).toEqual({ query: 'docs', limit: 3 })
+    expect(toolSearchToolInputOf({ query: 'docs', limit: 0 })).toEqual({ query: 'docs' })
+    expect(toolSearchToolInputOf({ query: 'docs', limit: '3' })).toEqual({ query: 'docs' })
+    expect(toolSearchToolInputOf({ q: 'docs' })).toBeUndefined()
+    expect(otherArgumentsOf({ query: 'docs', limit: 3, marker: 1 }, 'tool_search')).toEqual({
+      marker: 1,
+    })
+    expect(otherArgumentsOf({ query: 'docs', limit: -1 }, 'tool_search')).toEqual({ limit: -1 })
+  })
+
+  it('名称与顺序来自 details.loaded，说明只在名称对应时采用', () => {
+    const details = toolSearchDetailsOf({ loaded: ['mcp__docs__read', 'mcp__docs__search'] })
+    expect(details).toEqual({ loaded: ['mcp__docs__read', 'mcp__docs__search'] })
+    expect(toolSearchResultOf(details, output)).toEqual({
+      loaded: [
+        { name: 'mcp__docs__read', description: 'Read a page' },
+        { name: 'mcp__docs__search', description: 'Search the docs' },
+      ],
+      unparsed: [],
+      empty: false,
+    })
+  })
+
+  it('名称对不上的行按原文保留，不从文本推断已加载工具', () => {
+    const details = toolSearchDetailsOf({ loaded: ['mcp__docs__search'] })
+    const mixed = toolSearchResultOf(
+      details,
+      'Loaded 3 tools. They are available from your next call:\n- mcp__docs__search: Search the docs\n- mcp__other: Other tool',
+    )
+    expect(mixed.loaded).toEqual([{ name: 'mcp__docs__search', description: 'Search the docs' }])
+    expect(mixed.unparsed).toEqual([
+      'Loaded 3 tools. They are available from your next call:',
+      '- mcp__other: Other tool',
+    ])
+  })
+
+  it('空结果、损坏详情与空输出回退', () => {
+    expect(toolSearchResultOf({ loaded: [] }, 'No matching tools found.')).toEqual({
+      loaded: [],
+      unparsed: [],
+      empty: true,
+    })
+    // 详情不可读：不解析文本，由调用方展示原始输出。
+    const damaged = toolSearchDetailsOf({ loaded: ['mcp__docs__search', 42], note: 'x' })
+    expect(damaged).toEqual({ other: { loaded: ['mcp__docs__search', 42], note: 'x' } })
+    expect(toolSearchResultOf(damaged, output)).toEqual({ unparsed: [], empty: false })
+    expect(toolSearchDetailsOf({ loaded: ['a', 'a'] })).toEqual({ other: { loaded: ['a', 'a'] } })
+    expect(toolSearchDetailsOf(undefined)).toEqual({})
+    expect(toolSearchDetailsOf(null)).toEqual({ other: null })
+    expect(toolSearchResultOf({}, 'No matching tools found.')).toEqual({
+      unparsed: [],
+      empty: true,
+    })
+    expect(toolSearchResultOf({ loaded: ['a'] }, undefined)).toEqual({
+      loaded: [{ name: 'a' }],
+      unparsed: [],
+      empty: false,
     })
   })
 })

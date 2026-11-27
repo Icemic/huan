@@ -262,7 +262,7 @@ apps/harness（页面、应用业务绑定与布局）
 
 当前分层只有应用内静态展示组件与公共 selector；没有 `@huan/react` 公共 Thread/Composer 组件，也没有 `rendererId + schemaVersion` 注册接口。消息、工具与 data 由 `apps/harness/src/components/chat/` 按当前消费者静态分发，未知 data 走可读回退。
 
-read/write/edit/bash由应用内专门展示组合读取原参数、输出及details；编辑优先SDK结果补丁，不读当前文件重建历史。未知字段与完整截断元数据保留可查。用户Shell只在应用分派处识别pi-bash-execution并改变对齐，协议角色、持久记录和纯投影保持；命令/输出内容块由消息和运行面板共用，折叠状态归chat store，未新增运行缓存或实时历史关联。详细样式见[消息流展示迭代](iteration/2026-11/2026-11-04-feat-message-stream-presentation.md)。
+应用内的专属工具卡只读取消息投影的参数、输出和 details。编辑优先使用 SDK 补丁；目录、文件搜索、Todo 操作、问卷记录、脚本和工具发现按各自的 SDK 或协议形状展示。当前 Todo 清单与问卷应答仍由原状态管理，脚本与工具发现卡不参与执行或激活。未知工具或不可读字段保留通用回退，子调用继续使用实时工具树与历史摘要。详见[常用工具调用展示](iteration/2026-11/2026-11-28-feat-tool-renderers.md)。用户Shell只在应用分派处识别pi-bash-execution并改变对齐，协议角色、持久记录和纯投影保持；命令/输出内容块由消息和运行面板共用，折叠状态归chat store，未新增运行缓存或实时历史关联。详细样式见[消息流展示迭代](iteration/2026-11/2026-11-04-feat-message-stream-presentation.md)。
 
 客户端消息、运行、队列与目录以 Node 服务为准；传输失败先恢复同步，业务请求保持单次派发。窗口选择、草稿由公共windowStore持有，面板由应用feature store持有；扩展命令通过自己的消息/通知/交互反馈业务结果，公共层不为任意副作用建立确认系统。
 
